@@ -26,6 +26,15 @@ def test_paper_cli_labels_simulated_execution(capsys) -> None:
     assert payload["execution"] == "simulated"
 
 
+def test_cli_rejects_csv_that_does_not_match_requested_interval(capsys) -> None:
+    result = main(["backtest", "--csv", "tests/fixtures/btcusdt-4h.csv", "--interval", "1h"])
+    captured = capsys.readouterr()
+
+    assert result == 2
+    assert captured.out == ""
+    assert "requested 1h interval" in captured.err
+
+
 def test_cli_reports_malformed_csv_on_stderr(capsys, tmp_path: Path) -> None:
     path = tmp_path / "bad.csv"
     path.write_text("wrong,header\n", encoding="utf-8")

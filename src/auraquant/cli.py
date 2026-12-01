@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .backtest import run_backtest
-from .data import load_binance_klines, load_csv
+from .data import load_binance_klines, load_csv, validate_candle_interval
 from .domain import RunConfig
 from .report import report_to_dict
 
@@ -46,7 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.csv is not None:
-            candles = load_csv(args.csv)
+            candles = validate_candle_interval(load_csv(args.csv), args.interval)
             source = f"csv:{args.csv}"
         else:
             candles = load_binance_klines(args.symbol, args.interval, args.limit)

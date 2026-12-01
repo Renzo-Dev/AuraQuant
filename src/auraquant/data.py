@@ -87,6 +87,8 @@ def load_csv(path: Path) -> list[Candle]:
             raise ValueError(f"CSV header must be: {','.join(_REQUIRED_COLUMNS)}")
         candles: list[Candle] = []
         for row_number, row in enumerate(reader, start=2):
+            if None in row:
+                raise ValueError(f"invalid candle at CSV row {row_number}: extra columns")
             try:
                 candles.append(
                     Candle(
@@ -114,10 +116,10 @@ def build_binance_klines_url(symbol: str, interval: str, limit: int) -> str:
 
 
 def _candle_from_binance_row(row: Sequence[Any]) -> Candle:
-    if len(row) < 6:
-        raise ValueError("Binance kline row must contain at least six fields")
     if not isinstance(row, (list, tuple)):
         raise ValueError("Binance kline row must be a list or tuple")
+    if len(row) < 6:
+        raise ValueError("Binance kline row must contain at least six fields")
     try:
         return Candle(
             open_time=datetime.fromtimestamp(int(row[0]) / 1000, tz=timezone.utc),
@@ -131,15 +133,23 @@ def _candle_from_binance_row(row: Sequence[Any]) -> Candle:
         raise ValueError(f"invalid Binance kline row: {exc}") from exc
 
 
-def _validate_interval_spacing(candles: Sequence[Candle], interval: str) -> None:
+def validate_candle_interval(candles: Sequence[Candle], interval: str) -> list[Candle]:
+    if interval not in _ALLOWED_INTERVALS:
+        raise ValueError(f"interval is unsupported: {interval}")
+    if interval == "1M":
+        for previous, current in zip(candles, candles[1:]):
+            month_delta = (current.open_time.year - previous.open_time.year) * 12
+            month_delta += current.open_time.month - previous.open_time.month
+            if month_delta != 1:
+                raise ValueError(f"candles do not follow the requested {interval} interval")
+        return list(candles)
     seconds = _INTERVAL_SECONDS.get(interval)
-    if seconds is None:
-        return
-    expected = seconds
+    assert seconds is not None
     for previous, current in zip(candles, candles[1:]):
         actual = (current.open_time - previous.open_time).total_seconds()
-        if actual != expected:
-            raise ValueError(f"Binance candles do not follow the {interval} interval")
+        if actual != seconds:
+            raise ValueError(f"candles do not follow the requested {interval} interval")
+    return list(candles)
 
 
 def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float = 10.0) -> list[Candle]:
@@ -149,5 +159,4 @@ def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float =
     if not isinstance(payload, list):
         raise ValueError("Binance klines response must be a list")
     candles = validate_candles([_candle_from_binance_row(row) for row in payload])
-    _validate_interval_spacing(candles, interval)
-    return candles
+    return validate_candle_interval(candles, interval)
