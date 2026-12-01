@@ -95,3 +95,39 @@ def test_rejects_fast_window_not_less_than_slow(valid_config: RunConfig) -> None
             slow_window=20,
             allocation_fraction=valid_config.allocation_fraction,
         )
+
+
+def test_rejects_inconsistent_ohlc_range(valid_time: datetime) -> None:
+    with pytest.raises(ValueError, match="high"):
+        Candle(
+            open_time=valid_time,
+            open=Decimal("100"),
+            high=Decimal("99"),
+            low=Decimal("95"),
+            close=Decimal("102"),
+            volume=Decimal("10"),
+        )
+
+
+def test_rejects_non_finite_candle_values(valid_time: datetime) -> None:
+    with pytest.raises(ValueError, match="open"):
+        Candle(
+            open_time=valid_time,
+            open=Decimal("NaN"),
+            high=Decimal("105"),
+            low=Decimal("95"),
+            close=Decimal("102"),
+            volume=Decimal("10"),
+        )
+
+
+def test_rejects_non_finite_run_config(valid_config: RunConfig) -> None:
+    with pytest.raises(ValueError, match="fee_rate"):
+        RunConfig(
+            initial_cash=valid_config.initial_cash,
+            fee_rate=Decimal("Infinity"),
+            slippage_rate=valid_config.slippage_rate,
+            fast_window=valid_config.fast_window,
+            slow_window=valid_config.slow_window,
+            allocation_fraction=valid_config.allocation_fraction,
+        )

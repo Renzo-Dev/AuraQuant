@@ -21,9 +21,17 @@ class Candle:
             raise ValueError("open_time must be timezone-aware UTC")
         if self.open_time.astimezone(timezone.utc) != self.open_time:
             raise ValueError("open_time must be UTC")
+        for name in ("open", "high", "low", "close", "volume"):
+            value = getattr(self, name)
+            if not value.is_finite():
+                raise ValueError(f"{name} must be finite")
         for name in ("open", "high", "low", "close"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
+        if self.high < max(self.open, self.close):
+            raise ValueError("high must be at least open and close")
+        if self.low > min(self.open, self.close):
+            raise ValueError("low must be at most open and close")
         if self.volume < 0:
             raise ValueError("volume must be non-negative")
 
@@ -46,6 +54,9 @@ class Trade:
                 raise ValueError(f"{name} must be timezone-aware UTC")
             if value.astimezone(timezone.utc) != value:
                 raise ValueError(f"{name} must be UTC")
+        for name in ("price", "quantity", "fee"):
+            if not getattr(self, name).is_finite():
+                raise ValueError(f"{name} must be finite")
         if self.price <= 0:
             raise ValueError("price must be positive")
         if self.quantity <= 0:
@@ -64,6 +75,9 @@ class RunConfig:
     allocation_fraction: Decimal
 
     def __post_init__(self) -> None:
+        for name in ("initial_cash", "fee_rate", "slippage_rate", "allocation_fraction"):
+            if not getattr(self, name).is_finite():
+                raise ValueError(f"{name} must be finite")
         if self.initial_cash <= 0:
             raise ValueError("initial_cash must be positive")
         if self.fee_rate < 0:
