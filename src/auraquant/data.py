@@ -105,14 +105,32 @@ def load_csv(path: Path) -> list[Candle]:
     return validate_candles(candles)
 
 
-def build_binance_klines_url(symbol: str, interval: str, limit: int) -> str:
+def build_binance_klines_url(
+    symbol: str,
+    interval: str,
+    limit: int,
+    *,
+    start_time_ms: int | None = None,
+    end_time_ms: int | None = None,
+) -> str:
     if not symbol or not symbol.isalnum() or symbol != symbol.upper():
         raise ValueError("symbol must be an uppercase market symbol without separators")
     if interval not in _ALLOWED_INTERVALS:
         raise ValueError(f"interval is unsupported: {interval}")
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
-    return f"{_BINANCE_KLINES_URL}?{urlencode({'symbol': symbol, 'interval': interval, 'limit': limit})}"
+    if start_time_ms is not None and start_time_ms < 0:
+        raise ValueError("start_time_ms must be non-negative")
+    if end_time_ms is not None and end_time_ms < 0:
+        raise ValueError("end_time_ms must be non-negative")
+    if start_time_ms is not None and end_time_ms is not None and start_time_ms > end_time_ms:
+        raise ValueError("start_time_ms must not be after end_time_ms")
+    params: dict[str, str | int] = {"symbol": symbol, "interval": interval, "limit": limit}
+    if start_time_ms is not None:
+        params["startTime"] = start_time_ms
+    if end_time_ms is not None:
+        params["endTime"] = end_time_ms
+    return f"{_BINANCE_KLINES_URL}?{urlencode(params)}"
 
 
 def _candle_from_binance_row(row: Sequence[Any]) -> Candle:
@@ -160,3 +178,79 @@ def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float =
         raise ValueError("Binance klines response must be a list")
     candles = validate_candles([_candle_from_binance_row(row) for row in payload])
     return validate_candle_interval(candles, interval)
+
+
+def _epoch_milliseconds(value: datetime) -> int:
+    utc_value = value.astimezone(timezone.utc)
+    delta = utc_value - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return delta.days * 86_400_000 + delta.seconds * 1000 + delta.microseconds // 1000
+
+
+def _next_candle_open_ms(value: datetime, interval: str) -> int:
+    if interval == "1M":
+        year = value.year + (value.month // 12)
+        month = (value.month % 12) + 1
+        next_open = datetime(year, month, 1, tzinfo=timezone.utc)
+        return _epoch_milliseconds(next_open)
+    seconds = _INTERVAL_SECONDS[interval]
+    return _epoch_milliseconds(value) + seconds * 1000
+
+
+def load_binance_klines_range(
+    symbol: str,
+    interval: str,
+    start_time: datetime,
+    end_time: datetime,
+    timeout: float = 10.0,
+) -> list[Candle]:
+    """Load Binance candles with open times in the UTC half-open range [start, end)."""
+    if start_time.tzinfo is None or start_time.utcoffset() is None:
+        raise ValueError("start_time must be timezone-aware")
+    if end_time.tzinfo is None or end_time.utcoffset() is None:
+        raise ValueError("end_time must be timezone-aware")
+    start_utc = start_time.astimezone(timezone.utc)
+    end_utc = end_time.astimezone(timezone.utc)
+    if end_utc <= start_utc:
+        raise ValueError("end_time must be after start_time")
+
+    start_ms = _epoch_milliseconds(start_utc)
+    end_ms = _epoch_milliseconds(end_utc)
+    if end_utc.microsecond % 1000:
+        end_ms += 1
+    if end_ms <= start_ms:
+        raise ValueError("date range must span at least one millisecond")
+
+    # Validate symbol and interval before issuing any request.
+    build_binance_klines_url(symbol, interval, 1000, start_time_ms=start_ms, end_time_ms=end_ms - 1)
+    candles: list[Candle] = []
+    cursor_ms = start_ms
+
+    while cursor_ms < end_ms:
+        url = build_binance_klines_url(
+            symbol,
+            interval,
+            1000,
+            start_time_ms=cursor_ms,
+            end_time_ms=end_ms - 1,
+        )
+        request = Request(url, headers={"Accept": "application/json"})
+        with urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if not isinstance(payload, list):
+            raise ValueError("Binance klines response must be a list")
+        if not payload:
+            break
+
+        page = validate_candles([_candle_from_binance_row(row) for row in payload])
+        page = validate_candle_interval(page, interval)
+        page = [candle for candle in page if start_utc <= candle.open_time < end_utc]
+        if not page:
+            break
+        candles.extend(page)
+
+        next_cursor = _next_candle_open_ms(page[-1].open_time, interval)
+        if next_cursor <= cursor_ms:
+            raise ValueError("Binance pagination did not advance")
+        cursor_ms = next_cursor
+
+    return validate_candle_interval(validate_candles(candles), interval)

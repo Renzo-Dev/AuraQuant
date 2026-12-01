@@ -1,12 +1,18 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request
 
 import pytest
 
-from auraquant.data import build_binance_klines_url, load_binance_klines, load_csv, validate_candles
+from auraquant.data import (
+    build_binance_klines_url,
+    load_binance_klines,
+    load_binance_klines_range,
+    load_csv,
+    validate_candles,
+)
 from auraquant.domain import Candle
 
 
@@ -83,6 +89,18 @@ def test_builds_public_binance_klines_url() -> None:
     assert parsed.netloc == "api.binance.com"
     assert parsed.path == "/api/v3/klines"
     assert parse_qs(parsed.query) == {"symbol": ["BTCUSDT"], "interval": ["4h"], "limit": ["100"]}
+
+
+def test_builds_public_binance_range_url() -> None:
+    url = build_binance_klines_url("BTCUSDT", "4h", 1000, start_time_ms=1_767_225_600_000, end_time_ms=1_767_240_000_000)
+
+    assert parse_qs(urlparse(url).query) == {
+        "symbol": ["BTCUSDT"],
+        "interval": ["4h"],
+        "limit": ["1000"],
+        "startTime": ["1767225600000"],
+        "endTime": ["1767240000000"],
+    }
 
 
 def test_rejects_invalid_binance_klines_request() -> None:
@@ -221,3 +239,74 @@ def test_public_loader_rejects_skipped_monthly_spacing(monkeypatch) -> None:
     monkeypatch.setattr("auraquant.data.urlopen", lambda request, timeout: FakeResponse())
     with pytest.raises(ValueError, match="1M interval"):
         load_binance_klines("BTCUSDT", "1M", 2)
+
+
+def test_public_range_loader_paginates_without_duplicates(monkeypatch) -> None:
+    start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    step = timedelta(hours=4)
+    first_page = [
+        [int((start + step * index).timestamp() * 1000), "100", "102", "99", "101", "10"]
+        for index in range(1000)
+    ]
+    second_page = [[int((start + step * 1000).timestamp() * 1000), "101", "103", "100", "102", "10"]]
+    requests = []
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(self.payload).encode("utf-8")
+
+    def fake_urlopen(request: Request, timeout: float):
+        query = parse_qs(urlparse(request.full_url).query)
+        requests.append(query)
+        return FakeResponse(first_page if len(requests) == 1 else second_page)
+
+    monkeypatch.setattr("auraquant.data.urlopen", fake_urlopen)
+    candles = load_binance_klines_range("BTCUSDT", "4h", start, start + step * 1001)
+
+    assert len(candles) == 1001
+    assert candles[0].open_time == start
+    assert candles[-1].open_time == start + step * 1000
+    assert len(requests) == 2
+    assert requests[1]["startTime"] == [str(int((start + step * 1000).timestamp() * 1000))]
+
+
+def test_public_range_loader_requires_aware_ordered_times() -> None:
+    start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        load_binance_klines_range("BTCUSDT", "4h", datetime(2020, 1, 1), start + timedelta(days=1))
+    with pytest.raises(ValueError, match="after start"):
+        load_binance_klines_range("BTCUSDT", "4h", start, start)
+
+
+def test_public_range_loader_filters_submillisecond_bounds(monkeypatch) -> None:
+    start = datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=500)
+    end = start + timedelta(hours=8)
+    payload = [
+        [int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp() * 1000), "100", "102", "99", "101", "10"],
+        [int((datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(hours=4)).timestamp() * 1000), "101", "103", "100", "102", "10"],
+        [int((datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(hours=8)).timestamp() * 1000), "102", "104", "101", "103", "10"],
+    ]
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr("auraquant.data.urlopen", lambda request, timeout: FakeResponse())
+    candles = load_binance_klines_range("BTCUSDT", "4h", start, end)
+
+    assert [candle.open_time.hour for candle in candles] == [4, 8]

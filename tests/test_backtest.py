@@ -60,6 +60,32 @@ def test_report_contains_drawdown_and_completed_trade_count() -> None:
     assert report.completed_trades == 1
     assert report.max_drawdown > Decimal("0")
     assert report.final_equity == report.equity_curve[-1]
+    assert report.benchmark.final_equity == Decimal("800")
+    assert report.benchmark.net_return == Decimal("-0.2")
+
+
+def test_buy_and_hold_benchmark_includes_entry_costs() -> None:
+    report = run_backtest(candles_for_crossing(), config(fee="0.01", slippage="0.01"))
+
+    assert report.benchmark.total_fees > Decimal("0")
+    assert report.benchmark.final_equity < Decimal("800")
+
+
+def test_buy_and_hold_drawdown_includes_first_candle_loss() -> None:
+    candles = candles_for_crossing()
+    first = candles[0]
+    candles[0] = Candle(
+        open_time=first.open_time,
+        open=Decimal("10"),
+        high=Decimal("10"),
+        low=Decimal("5"),
+        close=Decimal("5"),
+        volume=first.volume,
+    )
+
+    report = run_backtest(candles, config())
+
+    assert report.benchmark.max_drawdown == Decimal("0.5")
 
 
 def test_short_window_is_reported_without_trades() -> None:

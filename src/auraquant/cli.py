@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Sequence
 
 from .backtest import run_backtest
-from .data import load_binance_klines, load_csv, validate_candle_interval
+from .data import load_binance_klines, load_binance_klines_range, load_csv, validate_candle_interval
 from .domain import RunConfig
 from .report import report_to_dict
 
@@ -20,6 +21,16 @@ def _decimal_arg(value: str) -> Decimal:
         return Decimal(value)
     except InvalidOperation as exc:
         raise argparse.ArgumentTypeError(f"invalid decimal: {value}") from exc
+
+
+def _datetime_arg(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise argparse.ArgumentTypeError("timestamp must include a timezone, for example Z")
+    return parsed.astimezone(timezone.utc)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -38,6 +49,9 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--slow-window", type=int, default=50)
         command.add_argument("--allocation-fraction", type=_decimal_arg, default=Decimal("0.95"))
         command.add_argument("--output", type=Path, help="write JSON to this file instead of stdout")
+        if name == "backtest":
+            command.add_argument("--start-time", type=_datetime_arg, help="inclusive UTC ISO-8601 start time")
+            command.add_argument("--end-time", type=_datetime_arg, help="exclusive UTC ISO-8601 end time")
     return parser
 
 
@@ -45,9 +59,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        start_time = getattr(args, "start_time", None)
+        end_time = getattr(args, "end_time", None)
+        if (start_time is None) != (end_time is None):
+            raise ValueError("both --start-time and --end-time are required for a date range")
         if args.csv is not None:
+            if start_time is not None:
+                raise ValueError("--start-time and --end-time require public Binance data, not --csv")
             candles = validate_candle_interval(load_csv(args.csv), args.interval)
             source = f"csv:{args.csv}"
+        elif start_time is not None:
+            candles = load_binance_klines_range(args.symbol, args.interval, start_time, end_time)
+            source = "binance:public-klines-range"
         else:
             candles = load_binance_klines(args.symbol, args.interval, args.limit)
             source = "binance:public-klines"

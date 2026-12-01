@@ -35,6 +35,15 @@ python -m auraquant backtest --symbol BTCUSDT --interval 4h --limit 500
 python -m auraquant paper --symbol BTCUSDT --interval 4h --limit 200
 ```
 
+For historical backtests, pass a timezone-aware ISO-8601 range. The start is inclusive and the end is exclusive; Binance pages are fetched automatically. The JSON report includes a buy-and-hold benchmark over the same candles, with the configured entry fee and slippage:
+
+```bash
+python -m auraquant backtest --symbol BTCUSDT --interval 4h \
+  --start-time 2021-01-01T00:00:00Z --end-time 2025-01-01T00:00:00Z
+```
+
+The benchmark buys at the first candle's open and marks the position at each close. It includes entry fees and adverse slippage and remains marked to market at the end of the range, without an assumed liquidation.
+
 Use `--output report.json` to write the report to a file. Strategy and cost parameters can be overridden with `--fast-window`, `--slow-window`, `--fee-rate`, `--slippage-rate`, `--initial-cash`, and `--allocation-fraction`.
 
 The default demonstration settings are a 20/50 SMA crossover, 0.10% fee, 0.05% adverse slippage, 95% cash allocation, and a 10,000 USDT starting balance. These are simulation defaults, not an approved risk policy.

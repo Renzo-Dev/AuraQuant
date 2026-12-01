@@ -41,6 +41,15 @@ def report_to_dict(report: BacktestReport) -> dict[str, Any]:
             "trade_count": report.completed_trades,
             "fill_count": len(report.trades),
         },
+        "benchmark": {
+            "name": report.benchmark.name,
+            "metrics": {
+                "final_equity": _decimal(report.benchmark.final_equity),
+                "net_return": _decimal(report.benchmark.net_return),
+                "max_drawdown": _decimal(report.benchmark.max_drawdown),
+                "total_fees": _decimal(report.benchmark.total_fees),
+            },
+        },
         "equity_curve": [_decimal(value) for value in report.equity_curve],
         "trades": [
             {

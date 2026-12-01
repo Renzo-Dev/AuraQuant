@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from auraquant.cli import main
+from auraquant.data import load_csv
 
 
 def test_backtest_cli_prints_json_without_credentials(capsys) -> None:
@@ -14,6 +15,8 @@ def test_backtest_cli_prints_json_without_credentials(capsys) -> None:
     assert payload["symbol"] == "BTCUSDT"
     assert payload["interval"] == "4h"
     assert payload["metrics"]["trade_count"] == 0
+    assert payload["benchmark"]["name"] == "buy_and_hold"
+    assert "final_equity" in payload["benchmark"]["metrics"]
     assert "api_key" not in captured.out.lower()
 
 
@@ -33,6 +36,41 @@ def test_cli_rejects_csv_that_does_not_match_requested_interval(capsys) -> None:
     assert result == 2
     assert captured.out == ""
     assert "requested 1h interval" in captured.err
+
+
+def test_backtest_cli_uses_requested_public_date_range(monkeypatch, capsys) -> None:
+    calls = {}
+
+    def fake_load_range(symbol, interval, start_time, end_time):
+        calls.update(symbol=symbol, interval=interval, start_time=start_time, end_time=end_time)
+        return load_csv(Path("tests/fixtures/btcusdt-4h.csv"))
+
+    monkeypatch.setattr("auraquant.cli.load_binance_klines_range", fake_load_range)
+    result = main(
+        [
+            "backtest",
+            "--start-time",
+            "2026-01-01T00:00:00Z",
+            "--end-time",
+            "2026-01-02T00:00:00Z",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert result == 0
+    assert calls["symbol"] == "BTCUSDT"
+    assert calls["interval"] == "4h"
+    assert calls["start_time"].isoformat() == "2026-01-01T00:00:00+00:00"
+    assert calls["end_time"].isoformat() == "2026-01-02T00:00:00+00:00"
+    assert payload["source"] == "binance:public-klines-range"
+
+
+def test_backtest_cli_requires_both_range_bounds(capsys) -> None:
+    result = main(["backtest", "--start-time", "2026-01-01T00:00:00Z"])
+    captured = capsys.readouterr()
+
+    assert result == 2
+    assert "both --start-time and --end-time" in captured.err
 
 
 def test_cli_reports_malformed_csv_on_stderr(capsys, tmp_path: Path) -> None:
