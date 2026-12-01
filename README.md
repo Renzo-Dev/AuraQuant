@@ -1,21 +1,48 @@
 # AuraQuant
 
-Initial repository scaffold — no source code has been added yet.
+AuraQuant is an offline-first research CLI for testing deterministic BTC/USDT spot strategies. The first executable slice loads 4-hour candles, runs a long-only SMA crossover backtest, applies configurable fees and adverse slippage, and emits a reproducible JSON report.
 
-## Status
+## Safety boundary
 
-This repository is currently empty. This README only reserves the project name and will be
-replaced once the codebase takes shape.
+This MVP is research and simulation only. It does not accept API keys, access private account endpoints, submit orders, withdraw funds, use leverage, short, or trade live. The `paper` command labels simulated fills; it is not a claim about real execution quality or profitability.
 
-## Development
+## Setup
 
-Clone the repository and start working on `main`:
+Python 3.11+ is required. The runtime uses only the standard library. Install the package and pytest in a virtual environment:
 
 ```bash
-git clone https://github.com/Renzo-Dev/AuraQuant.git
-cd AuraQuant
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e . pytest
 ```
 
-## License
+## Offline backtest
 
-No license has been chosen yet.
+The repository includes a tiny fixture for a no-network smoke test:
+
+```bash
+python -m auraquant backtest --csv tests/fixtures/btcusdt-4h.csv
+```
+
+The result is JSON with the active strategy and cost configuration, status, equity curve, metrics, and simulated fills. Decimal values are serialized as strings for stable output.
+
+## Public Binance candles
+
+When `--csv` is omitted, the CLI reads public market candles from Binance's klines endpoint. No API key is needed for this public data path:
+
+```bash
+python -m auraquant backtest --symbol BTCUSDT --interval 4h --limit 500
+python -m auraquant paper --symbol BTCUSDT --interval 4h --limit 200
+```
+
+Use `--output report.json` to write the report to a file. Strategy and cost parameters can be overridden with `--fast-window`, `--slow-window`, `--fee-rate`, `--slippage-rate`, `--initial-cash`, and `--allocation-fraction`.
+
+The default demonstration settings are a 20/50 SMA crossover, 0.10% fee, 0.05% adverse slippage, 95% cash allocation, and a 10,000 USDT starting balance. These are simulation defaults, not an approved risk policy.
+
+## Tests
+
+```bash
+python3 -m pytest -q
+```
+
+The test suite uses local fixtures and does not require network access.
