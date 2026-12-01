@@ -33,6 +33,23 @@ _ALLOWED_INTERVALS = {
     "1M",
 }
 _REQUIRED_COLUMNS = ("open_time", "open", "high", "low", "close", "volume")
+_INTERVAL_SECONDS = {
+    "1s": 1,
+    "1m": 60,
+    "3m": 180,
+    "5m": 300,
+    "15m": 900,
+    "30m": 1800,
+    "1h": 3600,
+    "2h": 7200,
+    "4h": 14400,
+    "6h": 21600,
+    "8h": 28800,
+    "12h": 43200,
+    "1d": 86400,
+    "3d": 259200,
+    "1w": 604800,
+}
 
 
 def _parse_decimal(value: str, field: str) -> Decimal:
@@ -99,6 +116,8 @@ def build_binance_klines_url(symbol: str, interval: str, limit: int) -> str:
 def _candle_from_binance_row(row: Sequence[Any]) -> Candle:
     if len(row) < 6:
         raise ValueError("Binance kline row must contain at least six fields")
+    if not isinstance(row, (list, tuple)):
+        raise ValueError("Binance kline row must be a list or tuple")
     try:
         return Candle(
             open_time=datetime.fromtimestamp(int(row[0]) / 1000, tz=timezone.utc),
@@ -108,8 +127,19 @@ def _candle_from_binance_row(row: Sequence[Any]) -> Candle:
             close=_parse_decimal(str(row[4]), "close"),
             volume=_parse_decimal(str(row[5]), "volume"),
         )
-    except (TypeError, ValueError, OverflowError) as exc:
+    except (IndexError, TypeError, ValueError, OverflowError, KeyError) as exc:
         raise ValueError(f"invalid Binance kline row: {exc}") from exc
+
+
+def _validate_interval_spacing(candles: Sequence[Candle], interval: str) -> None:
+    seconds = _INTERVAL_SECONDS.get(interval)
+    if seconds is None:
+        return
+    expected = seconds
+    for previous, current in zip(candles, candles[1:]):
+        actual = (current.open_time - previous.open_time).total_seconds()
+        if actual != expected:
+            raise ValueError(f"Binance candles do not follow the {interval} interval")
 
 
 def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float = 10.0) -> list[Candle]:
@@ -118,4 +148,6 @@ def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float =
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, list):
         raise ValueError("Binance klines response must be a list")
-    return validate_candles([_candle_from_binance_row(row) for row in payload])
+    candles = validate_candles([_candle_from_binance_row(row) for row in payload])
+    _validate_interval_spacing(candles, interval)
+    return candles
