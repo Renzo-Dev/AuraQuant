@@ -10,10 +10,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Sequence
 
-from .backtest import run_backtest
+from .backtest import run_backtest, run_walk_forward
 from .data import load_binance_klines, load_binance_klines_range, load_csv, validate_candle_interval
 from .domain import RunConfig
-from .report import report_to_dict
+from .report import report_to_dict, walk_forward_report_to_dict
 
 
 def _decimal_arg(value: str) -> Decimal:
@@ -36,7 +36,7 @@ def _datetime_arg(value: str) -> datetime:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="auraquant", description="Offline BTC/USDT backtest and simulated Paper runner")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("backtest", "paper"):
+    for name in ("backtest", "paper", "walk-forward"):
         command = commands.add_parser(name, help=f"run a {name} using historical/public candles")
         command.add_argument("--csv", type=Path, help="local CSV candle file")
         command.add_argument("--symbol", default="BTCUSDT")
@@ -49,9 +49,11 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--slow-window", type=int, default=50)
         command.add_argument("--allocation-fraction", type=_decimal_arg, default=Decimal("0.95"))
         command.add_argument("--output", type=Path, help="write JSON to this file instead of stdout")
-        if name == "backtest":
+        if name in {"backtest", "walk-forward"}:
             command.add_argument("--start-time", type=_datetime_arg, help="inclusive UTC ISO-8601 start time")
             command.add_argument("--end-time", type=_datetime_arg, help="exclusive UTC ISO-8601 end time")
+        if name == "walk-forward":
+            command.add_argument("--folds", type=int, default=5, help="number of chronological test windows")
     return parser
 
 
@@ -82,15 +84,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             slow_window=args.slow_window,
             allocation_fraction=args.allocation_fraction,
         )
-        report = run_backtest(
-            candles,
-            config,
-            mode=args.command,
-            symbol=args.symbol,
-            interval=args.interval,
-            source=source,
-        )
-        rendered = json.dumps(report_to_dict(report), indent=2, sort_keys=True) + "\n"
+        report_args = {
+            "symbol": args.symbol,
+            "interval": args.interval,
+            "source": source,
+        }
+        if args.command == "walk-forward":
+            report = run_walk_forward(candles, config, folds=args.folds, **report_args)
+            payload = walk_forward_report_to_dict(report)
+        else:
+            report = run_backtest(candles, config, mode=args.command, **report_args)
+            payload = report_to_dict(report)
+        rendered = json.dumps(payload, indent=2, sort_keys=True) + "\n"
         if args.output is None:
             sys.stdout.write(rendered)
         else:

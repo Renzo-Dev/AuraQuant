@@ -1,8 +1,11 @@
 import json
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from auraquant.cli import main
 from auraquant.data import load_csv
+from auraquant.domain import Candle
 
 
 def test_backtest_cli_prints_json_without_credentials(capsys) -> None:
@@ -63,6 +66,45 @@ def test_backtest_cli_uses_requested_public_date_range(monkeypatch, capsys) -> N
     assert calls["start_time"].isoformat() == "2026-01-01T00:00:00+00:00"
     assert calls["end_time"].isoformat() == "2026-01-02T00:00:00+00:00"
     assert payload["source"] == "binance:public-klines-range"
+
+
+def test_walk_forward_cli_emits_oos_folds_and_fixed_configuration(monkeypatch, capsys) -> None:
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    closes = ["10", "10", "10", "9", "12", "13", "14"]
+    candles = [
+        Candle(
+            open_time=start + timedelta(hours=4 * index),
+            open=Decimal(close),
+            high=Decimal(close) + Decimal("1"),
+            low=Decimal(close) - Decimal("1"),
+            close=Decimal(close),
+            volume=Decimal("10"),
+        )
+        for index, close in enumerate(closes)
+    ]
+    monkeypatch.setattr("auraquant.cli.load_csv", lambda path: candles)
+
+    result = main(
+        [
+            "walk-forward",
+            "--csv",
+            "candles.csv",
+            "--fast-window",
+            "2",
+            "--slow-window",
+            "3",
+            "--folds",
+            "2",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert result == 0
+    assert payload["mode"] == "walk_forward"
+    assert payload["config"]["fast_window"] == 2
+    assert payload["config"]["slow_window"] == 3
+    assert len(payload["folds"]) == 2
+    assert payload["folds"][1]["trades"][0]["fill_time"] == candles[5].open_time.isoformat().replace("+00:00", "Z")
 
 
 def test_backtest_cli_requires_both_range_bounds(capsys) -> None:

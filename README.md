@@ -44,6 +44,19 @@ python -m auraquant backtest --symbol BTCUSDT --interval 4h \
 
 The benchmark buys at the first candle's open and marks the position at each close. It includes entry fees and adverse slippage and remains marked to market at the end of the range, without an assumed liquidation.
 
+## Walk-forward evaluation
+
+Run `walk-forward` to measure the fixed strategy on sequential out-of-sample windows. The first `slow_window` candles warm up the SMA; the rest are split into at least two test folds. Each fold starts with fresh cash and no position, while earlier candles supply indicator history only. Parameters are held fixed across folds; this command does not optimize them. Every fold reports strategy metrics beside buy-and-hold for the same test candles:
+
+```bash
+python -m auraquant walk-forward --symbol BTCUSDT --interval 4h \
+  --start-time 2021-01-01T00:00:00Z --end-time 2025-01-01T00:00:00Z --folds 5
+```
+
+CSV fixtures are supported too, as long as they contain at least `slow_window + 2 * folds` candles. Fold summaries include mean, median, and worst strategy return, plus counts of positive folds and folds beating buy-and-hold. These metrics describe historical simulation and do not establish future profitability.
+
+Each fold's `test_start` and `test_end` are the inclusive open times of its first and last evaluated candles. Open positions are marked to market at the fold's last close, with no assumed liquidation.
+
 Use `--output report.json` to write the report to a file. Strategy and cost parameters can be overridden with `--fast-window`, `--slow-window`, `--fee-rate`, `--slippage-rate`, `--initial-cash`, and `--allocation-fraction`.
 
 The default demonstration settings are a 20/50 SMA crossover, 0.10% fee, 0.05% adverse slippage, 95% cash allocation, and a 10,000 USDT starting balance. These are simulation defaults, not an approved risk policy.
