@@ -16,6 +16,11 @@ from auraquant.data import (
 from auraquant.domain import Candle
 
 
+@pytest.fixture(autouse=True)
+def fixed_public_data_clock(monkeypatch) -> None:
+    monkeypatch.setattr("auraquant.data._utc_now_ms", lambda: 2_000_000_000_000, raising=False)
+
+
 def test_loads_documented_csv_fixture() -> None:
     from pathlib import Path
 
@@ -138,6 +143,37 @@ def test_public_loader_parses_response_without_private_credentials(monkeypatch) 
     assert candles[0].close == Decimal("101")
     assert seen["timeout"] == 2.5
     assert "api-key" not in {key.lower() for key, _value in seen["request"].header_items()}
+
+
+def test_public_loader_discards_unfinished_candle_and_requests_one_extra(monkeypatch) -> None:
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    payload = [
+        [int(start.timestamp() * 1000), "100", "102", "99", "101", "10"],
+        [int((start + timedelta(hours=4)).timestamp() * 1000), "101", "103", "100", "102", "10"],
+    ]
+    seen = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    def fake_urlopen(request: Request, timeout: float):
+        seen["limit"] = parse_qs(urlparse(request.full_url).query)["limit"]
+        return FakeResponse()
+
+    monkeypatch.setattr("auraquant.data._utc_now_ms", lambda: int((start + timedelta(hours=4)).timestamp() * 1000))
+    monkeypatch.setattr("auraquant.data.urlopen", fake_urlopen)
+
+    candles = load_binance_klines("BTCUSDT", "4h", 1)
+
+    assert [candle.open_time for candle in candles] == [start]
+    assert seen["limit"] == ["2"]
 
 
 def test_public_loader_rejects_malformed_row_shape(monkeypatch) -> None:
@@ -310,3 +346,55 @@ def test_public_range_loader_filters_submillisecond_bounds(monkeypatch) -> None:
     candles = load_binance_klines_range("BTCUSDT", "4h", start, end)
 
     assert [candle.open_time.hour for candle in candles] == [4, 8]
+
+
+def test_public_range_loader_discards_unfinished_candle(monkeypatch) -> None:
+    start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    payload = [
+        [int((start + timedelta(hours=4 * index)).timestamp() * 1000), "100", "102", "99", "101", "10"]
+        for index in range(3)
+    ]
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    now = start + timedelta(hours=6, minutes=30)
+    monkeypatch.setattr("auraquant.data._utc_now_ms", lambda: int(now.timestamp() * 1000))
+    monkeypatch.setattr("auraquant.data.urlopen", lambda request, timeout: FakeResponse())
+
+    candles = load_binance_klines_range("BTCUSDT", "4h", start, start + timedelta(hours=8))
+
+    assert [candle.open_time for candle in candles] == [start]
+
+
+def test_public_range_loader_uses_calendar_month_boundary(monkeypatch) -> None:
+    start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    payload = [
+        [int(datetime(2020, month, 1, tzinfo=timezone.utc).timestamp() * 1000), "100", "102", "99", "101", "10"]
+        for month in (1, 2, 3)
+    ]
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    now = datetime(2020, 2, 15, tzinfo=timezone.utc)
+    monkeypatch.setattr("auraquant.data._utc_now_ms", lambda: int(now.timestamp() * 1000))
+    monkeypatch.setattr("auraquant.data.urlopen", lambda request, timeout: FakeResponse())
+
+    candles = load_binance_klines_range("BTCUSDT", "1M", start, datetime(2020, 4, 1, tzinfo=timezone.utc))
+
+    assert [candle.open_time for candle in candles] == [start]

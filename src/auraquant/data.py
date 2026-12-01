@@ -171,19 +171,31 @@ def validate_candle_interval(candles: Sequence[Candle], interval: str) -> list[C
 
 
 def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float = 10.0) -> list[Candle]:
-    request = Request(build_binance_klines_url(symbol, interval, limit), headers={"Accept": "application/json"})
+    if not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
+    observed_at_ms = _utc_now_ms()
+    request_limit = min(limit + 1, 1000)
+    request = Request(
+        build_binance_klines_url(symbol, interval, request_limit),
+        headers={"Accept": "application/json"},
+    )
     with urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, list):
         raise ValueError("Binance klines response must be a list")
     candles = validate_candles([_candle_from_binance_row(row) for row in payload])
-    return validate_candle_interval(candles, interval)
+    candles = validate_candle_interval(candles, interval)
+    return _completed_candles(candles, interval, observed_at_ms)[-limit:]
 
 
 def _epoch_milliseconds(value: datetime) -> int:
     utc_value = value.astimezone(timezone.utc)
     delta = utc_value - datetime(1970, 1, 1, tzinfo=timezone.utc)
     return delta.days * 86_400_000 + delta.seconds * 1000 + delta.microseconds // 1000
+
+
+def _utc_now_ms() -> int:
+    return _epoch_milliseconds(datetime.now(timezone.utc))
 
 
 def _next_candle_open_ms(value: datetime, interval: str) -> int:
@@ -194,6 +206,14 @@ def _next_candle_open_ms(value: datetime, interval: str) -> int:
         return _epoch_milliseconds(next_open)
     seconds = _INTERVAL_SECONDS[interval]
     return _epoch_milliseconds(value) + seconds * 1000
+
+
+def _completed_candles(candles: Sequence[Candle], interval: str, observed_at_ms: int) -> list[Candle]:
+    return [
+        candle
+        for candle in candles
+        if _next_candle_open_ms(candle.open_time, interval) <= observed_at_ms
+    ]
 
 
 def load_binance_klines_range(
@@ -222,6 +242,7 @@ def load_binance_klines_range(
 
     # Validate symbol and interval before issuing any request.
     build_binance_klines_url(symbol, interval, 1000, start_time_ms=start_ms, end_time_ms=end_ms - 1)
+    observed_at_ms = _utc_now_ms()
     candles: list[Candle] = []
     cursor_ms = start_ms
 
@@ -253,4 +274,5 @@ def load_binance_klines_range(
             raise ValueError("Binance pagination did not advance")
         cursor_ms = next_cursor
 
-    return validate_candle_interval(validate_candles(candles), interval)
+    validated = validate_candle_interval(validate_candles(candles), interval)
+    return _completed_candles(validated, interval, observed_at_ms)
