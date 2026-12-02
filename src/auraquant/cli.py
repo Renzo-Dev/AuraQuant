@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .backtest import run_backtest, run_walk_forward
-from .data import load_binance_klines, load_binance_klines_range, load_csv, validate_candle_interval
+from .data import load_binance_klines, load_binance_klines_range, load_csv, validate_candle_interval, write_csv
 from .domain import RunConfig
 from .report import report_to_dict, walk_forward_report_to_dict
 
@@ -33,6 +34,15 @@ def _datetime_arg(value: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _validate_output_paths(report_path: Path | None, candles_path: Path | None) -> None:
+    if report_path is None or candles_path is None:
+        return
+    if report_path.resolve() == candles_path.resolve():
+        raise ValueError("--output and --candles-output must be different paths")
+    if report_path.exists() and candles_path.exists() and os.path.samefile(report_path, candles_path):
+        raise ValueError("--output and --candles-output must be different paths")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="auraquant", description="Offline BTC/USDT backtest and simulated Paper runner")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -52,6 +62,7 @@ def _parser() -> argparse.ArgumentParser:
         if name in {"backtest", "walk-forward"}:
             command.add_argument("--start-time", type=_datetime_arg, help="inclusive UTC ISO-8601 start time")
             command.add_argument("--end-time", type=_datetime_arg, help="exclusive UTC ISO-8601 end time")
+            command.add_argument("--candles-output", type=Path, help="save the exact input candles as replayable CSV")
         if name == "walk-forward":
             command.add_argument("--folds", type=int, default=5, help="number of chronological test windows")
     return parser
@@ -61,6 +72,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        _validate_output_paths(args.output, getattr(args, "candles_output", None))
         start_time = getattr(args, "start_time", None)
         end_time = getattr(args, "end_time", None)
         if (start_time is None) != (end_time is None):
@@ -95,6 +107,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             report = run_backtest(candles, config, mode=args.command, **report_args)
             payload = report_to_dict(report)
+        if getattr(args, "candles_output", None) is not None:
+            write_csv(args.candles_output, candles)
         rendered = json.dumps(payload, indent=2, sort_keys=True) + "\n"
         if args.output is None:
             sys.stdout.write(rendered)

@@ -105,6 +105,25 @@ def load_csv(path: Path) -> list[Candle]:
     return validate_candles(candles)
 
 
+def write_csv(path: Path, candles: Sequence[Candle]) -> None:
+    """Write a validated candle set in the replayable CSV format."""
+    ordered_candles = validate_candles(candles)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(_REQUIRED_COLUMNS)
+        for candle in ordered_candles:
+            writer.writerow(
+                (
+                    candle.open_time.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    format(candle.open, "f"),
+                    format(candle.high, "f"),
+                    format(candle.low, "f"),
+                    format(candle.close, "f"),
+                    format(candle.volume, "f"),
+                )
+            )
+
+
 def build_binance_klines_url(
     symbol: str,
     interval: str,

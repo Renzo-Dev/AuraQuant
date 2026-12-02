@@ -136,6 +136,85 @@ def test_cli_can_write_report_to_file(tmp_path: Path, capsys) -> None:
     assert capsys.readouterr().out == ""
 
 
+def test_backtest_cli_can_save_replayable_candles(tmp_path: Path, capsys) -> None:
+    candles_output = tmp_path / "candles.csv"
+
+    result = main(
+        [
+            "backtest",
+            "--csv",
+            "tests/fixtures/btcusdt-4h.csv",
+            "--candles-output",
+            str(candles_output),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert result == 0
+    assert payload["source"] == "csv:tests/fixtures/btcusdt-4h.csv"
+    assert load_csv(candles_output) == load_csv(Path("tests/fixtures/btcusdt-4h.csv"))
+
+
+def test_walk_forward_cli_saves_exact_candles_after_valid_run(tmp_path: Path, monkeypatch, capsys) -> None:
+    candles_output = tmp_path / "candles.csv"
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    source_candles = [
+        Candle(
+            open_time=start + timedelta(hours=4 * index),
+            open=Decimal(str(100 + index)),
+            high=Decimal(str(101 + index)),
+            low=Decimal(str(99 + index)),
+            close=Decimal(str(100 + index)),
+            volume=Decimal("10"),
+        )
+        for index in range(6)
+    ]
+    monkeypatch.setattr("auraquant.cli.load_csv", lambda path: source_candles)
+
+    result = main(
+        [
+            "walk-forward",
+            "--csv",
+            "candles.csv",
+            "--fast-window",
+            "1",
+            "--slow-window",
+            "2",
+            "--folds",
+            "2",
+            "--candles-output",
+            str(candles_output),
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert result == 0
+    assert payload["mode"] == "walk_forward"
+    assert load_csv(candles_output) == source_candles
+
+
+def test_cli_rejects_colliding_json_and_candle_output_paths(tmp_path: Path, capsys) -> None:
+    output = tmp_path / "result"
+
+    result = main(
+        [
+            "backtest",
+            "--csv",
+            "tests/fixtures/btcusdt-4h.csv",
+            "--output",
+            str(output),
+            "--candles-output",
+            str(output),
+        ]
+    )
+    captured = capsys.readouterr()
+
+    assert result == 2
+    assert captured.out == ""
+    assert "must be different" in captured.err
+    assert not output.exists()
+
+
 def test_cli_rejects_unsafe_cost_values(capsys) -> None:
     result = main(["backtest", "--csv", "tests/fixtures/btcusdt-4h.csv", "--fee-rate", "-1"])
     captured = capsys.readouterr()

@@ -1,11 +1,13 @@
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request
 
 import pytest
 
+from auraquant import data
 from auraquant.data import (
     build_binance_klines_url,
     load_binance_klines,
@@ -28,6 +30,18 @@ def test_loads_documented_csv_fixture() -> None:
     assert len(candles) == 3
     assert candles[0].open_time == datetime(2026, 1, 1, tzinfo=timezone.utc)
     assert candles[1].close == Decimal("103")
+
+
+def test_write_csv_round_trips_candles(tmp_path) -> None:
+    source = load_csv(Path("tests/fixtures/btcusdt-4h.csv"))
+    output = tmp_path / "replay.csv"
+
+    writer = getattr(data, "write_csv", None)
+    assert writer is not None
+    writer(output, source)
+
+    assert load_csv(output) == source
+    assert output.read_text(encoding="utf-8").splitlines()[0] == "open_time,open,high,low,close,volume"
 
 
 def test_parses_unix_millisecond_timestamps(tmp_path) -> None:

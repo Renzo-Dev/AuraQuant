@@ -37,6 +37,8 @@ python -m auraquant paper --symbol BTCUSDT --interval 4h --limit 200
 
 Public candle loaders omit the currently forming candle, so a backtest or simulated paper run never treats an interim close as final. The latest-window loader asks for one extra row when possible before filtering; Binance's 1,000-row endpoint cap means a request for the maximum may return one fewer completed candle if the current candle is present.
 
+Use `--candles-output replay.csv` with `backtest` or `walk-forward` to save the exact closed candle set used by the run. The file can be supplied later with `--csv` for a reproducible offline replay without another Binance request.
+
 For historical backtests, pass a timezone-aware ISO-8601 range. The start is inclusive and the end is exclusive; Binance pages are fetched automatically. The JSON report includes a buy-and-hold benchmark over the same candles, with the configured entry fee and slippage:
 
 ```bash
