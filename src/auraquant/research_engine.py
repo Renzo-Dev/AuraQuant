@@ -11,6 +11,10 @@ def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) 
 
     if isinstance(config, VolTargetConfig):
         return simulate_vol_target(candles, config, digest, history=history)
+    from .carry import CarryConfig, simulate_carry
+
+    if isinstance(config, CarryConfig):
+        return simulate_carry(candles, config, digest, history=history)
     if not candles:
         raise ValueError('at least one candle required')
     zero = Decimal(0)

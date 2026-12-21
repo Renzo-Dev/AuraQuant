@@ -72,6 +72,10 @@ def load_config(path: Path) -> Config:
 def parse_config(text: str) -> Config:
     values = json.loads(text, object_pairs_hook=_unique_object)
     if isinstance(values, dict) and 'strategy' in values:
+        if values['strategy'] == 'carry':
+            from .carry import parse_carry
+
+            return parse_carry(values, _decimal)
         from .vol_target import parse_vol_target
 
         return parse_vol_target(values, _decimal)

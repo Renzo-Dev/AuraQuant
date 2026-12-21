@@ -54,8 +54,12 @@ def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: 
         raise ValueError('folds must be an integer >= 2')
     from .vol_target import VolTargetConfig, warmup as vol_warmup
 
+    from .carry import CarryConfig, warmup as carry_warmup
+
     if isinstance(config, VolTargetConfig):
         warmup = vol_warmup(config)
+    elif isinstance(config, CarryConfig):
+        warmup = carry_warmup(config)
     else:
         warmup = max(config.slow_window, config.trend_filter_window or 0)
     if len(candles) < warmup + 2 * folds:
