@@ -202,7 +202,7 @@ def _is_transient(error: Exception) -> bool:
     return isinstance(error, (URLError, TimeoutError, ConnectionError))
 
 
-def _fetch_json(url: str, timeout: float) -> Any:
+def _fetch_json(url: str, timeout: float, hosts: Sequence[str] = _BINANCE_FALLBACK_HOSTS) -> Any:
     """GET a public JSON endpoint, alternating hosts on transient failures only.
 
     Client errors and unparseable payloads fail immediately: retrying cannot fix them.
@@ -210,7 +210,7 @@ def _fetch_json(url: str, timeout: float) -> Any:
     parts = urlsplit(url)
     attempts = len(_RETRY_DELAYS) + 1
     for attempt in range(attempts):
-        host = _BINANCE_FALLBACK_HOSTS[attempt % len(_BINANCE_FALLBACK_HOSTS)]
+        host = hosts[attempt % len(hosts)]
         request = Request(urlunsplit(parts._replace(netloc=host)), headers={"Accept": "application/json"})
         try:
             with urlopen(request, timeout=timeout) as response:
@@ -271,8 +271,15 @@ def load_binance_klines_range(
     start_time: datetime,
     end_time: datetime,
     timeout: float = 10.0,
+    market: str = "spot",
 ) -> list[Candle]:
-    """Load Binance candles with open times in the UTC half-open range [start, end)."""
+    """Load Binance candles with open times in the UTC half-open range [start, end).
+
+    market="futures" reads USDT-M perpetual candles from fapi.binance.com (no mirror exists).
+    """
+    if market not in {"spot", "futures"}:
+        raise ValueError("market must be spot or futures")
+    hosts = _BINANCE_FALLBACK_HOSTS if market == "spot" else ("fapi.binance.com",)
     if start_time.tzinfo is None or start_time.utcoffset() is None:
         raise ValueError("start_time must be timezone-aware")
     if end_time.tzinfo is None or end_time.utcoffset() is None:
@@ -303,7 +310,9 @@ def load_binance_klines_range(
             start_time_ms=cursor_ms,
             end_time_ms=end_ms - 1,
         )
-        payload = _fetch_json(url, timeout)
+        if market == "futures":
+            url = url.replace("/api/v3/klines", "/fapi/v1/klines", 1)
+        payload = _fetch_json(url, timeout, hosts)
         if not isinstance(payload, list):
             raise ValueError("Binance klines response must be a list")
         if not payload:

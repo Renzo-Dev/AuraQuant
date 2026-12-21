@@ -443,6 +443,7 @@ def add_parser(commands, datetime_arg) -> None:
     init.add_argument('--timeframe-seconds', type=int, required=True)
     init.add_argument('--max-holdout-reads', type=int, default=5)
     fetch = sub.add_parser('fetch', help='download public Binance candles as strict CSV, printing only count and hash')
+    fetch.add_argument('--market', choices=('spot', 'futures', 'funding'), default='spot')
     fetch.add_argument('--symbol', default='BTCUSDT')
     fetch.add_argument('--interval', default='4h')
     fetch.add_argument('--start-time', type=datetime_arg, required=True)
@@ -470,7 +471,14 @@ def add_parser(commands, datetime_arg) -> None:
 def _fetch(args) -> str:
     from .data import load_binance_klines_range
 
-    candles = load_binance_klines_range(args.symbol, args.interval, args.start_time, args.end_time)
+    if args.market == 'funding':
+        from .futures_data import funding_csv_bytes, load_funding_range
+
+        events = load_funding_range(args.symbol, args.start_time, args.end_time)
+        content = funding_csv_bytes(events)
+        _publish(args.output, content)
+        return f'{len(events)} funding payments, sha256 {_sha(content)}'
+    candles = load_binance_klines_range(args.symbol, args.interval, args.start_time, args.end_time, market=args.market)
     rows = ['timestamp,open,high,low,close,volume']
     rows += [','.join([_iso(c.open_time), *(format(v, 'f') for v in (c.open, c.high, c.low, c.close, c.volume))])
              for c in candles]
