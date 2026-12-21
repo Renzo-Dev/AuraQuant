@@ -119,3 +119,31 @@ def test_strict_walk_forward_cli_reproducibility_and_errors(tmp_path):
     assert main(args[:-1] + ['99', '--output', str(tmp_path/'invalid.json')]) == 2
     assert not (tmp_path/'invalid.json').exists()
     assert main(['walk-forward','--config',str(config_path)]) == 2
+
+
+def test_capped_benchmark_invests_only_max_position_fraction():
+    from auraquant.research_evaluation import benchmark
+    config = cfg(fee_bps=D('100'), quantity_step=D('1'), max_position_fraction=D('.5'))
+    result = benchmark(bars([100,110]), config, allocation=config.max_position_fraction)
+    # budget 500 / (100 * 1.01) = 4.95 -> 4 units, fee 4, cost 404
+    assert result['policy'] == 'exposure_capped_buy_and_hold'
+    assert result['allocation_fraction'] == '0.5'
+    assert D(result['quantity']) == 4
+    assert D(result['cash']) == 596
+    assert D(result['final_equity']) == 1036
+    assert D(result['total_return']) == D('.036')
+    full = benchmark(bars([100,110]), config)
+    assert full['policy'] == 'fully_invested_buy_and_hold'
+    assert full['allocation_fraction'] == '1'
+
+
+def test_walk_forward_reports_capped_benchmark():
+    from auraquant.research_evaluation import run_walk_forward
+    data = bars([3,2,1,4,5,6,2,1,4,5,2,3])
+    result = run_walk_forward(data, cfg(), 'hash', folds=3)
+    assert result['schema_version'] == 2
+    for fold in result['folds']:
+        assert fold['capped_benchmark']['allocation_fraction'] == '0.5'
+        assert fold['benchmark']['policy'] == 'fully_invested_buy_and_hold'
+    expected = sum(D(f['strategy']['total_return']) > D(f['capped_benchmark']['total_return']) for f in result['folds'])
+    assert result['summary']['beating_capped_benchmark_folds'] == expected

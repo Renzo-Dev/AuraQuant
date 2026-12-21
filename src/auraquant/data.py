@@ -4,16 +4,23 @@ from __future__ import annotations
 
 import csv
 import json
+import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Sequence
-from urllib.parse import urlencode
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 from .domain import Candle
 
 _BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
+# Public market-data mirror operated by Binance; same endpoint paths and payloads.
+_BINANCE_FALLBACK_HOSTS = ("api.binance.com", "data-api.binance.vision")
+_RETRY_DELAYS = (0.5, 1.0, 2.0)
+_RETRYABLE_HTTP = {429, 500, 502, 503, 504}
+_sleep = time.sleep
 _ALLOWED_INTERVALS = {
     "1s",
     "1m",
@@ -189,17 +196,40 @@ def validate_candle_interval(candles: Sequence[Candle], interval: str) -> list[C
     return list(candles)
 
 
+def _is_transient(error: Exception) -> bool:
+    if isinstance(error, HTTPError):
+        return error.code in _RETRYABLE_HTTP
+    return isinstance(error, (URLError, TimeoutError, ConnectionError))
+
+
+def _fetch_json(url: str, timeout: float) -> Any:
+    """GET a public JSON endpoint, alternating hosts on transient failures only.
+
+    Client errors and unparseable payloads fail immediately: retrying cannot fix them.
+    """
+    parts = urlsplit(url)
+    attempts = len(_RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        host = _BINANCE_FALLBACK_HOSTS[attempt % len(_BINANCE_FALLBACK_HOSTS)]
+        request = Request(urlunsplit(parts._replace(netloc=host)), headers={"Accept": "application/json"})
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                body = response.read()
+        except Exception as error:
+            if attempt == attempts - 1 or not _is_transient(error):
+                raise
+            _sleep(_RETRY_DELAYS[attempt])
+            continue
+        return json.loads(body.decode("utf-8"))
+    raise AssertionError("unreachable")
+
+
 def load_binance_klines(symbol: str, interval: str, limit: int, timeout: float = 10.0) -> list[Candle]:
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
     observed_at_ms = _utc_now_ms()
     request_limit = min(limit + 1, 1000)
-    request = Request(
-        build_binance_klines_url(symbol, interval, request_limit),
-        headers={"Accept": "application/json"},
-    )
-    with urlopen(request, timeout=timeout) as response:
-        payload = json.loads(response.read().decode("utf-8"))
+    payload = _fetch_json(build_binance_klines_url(symbol, interval, request_limit), timeout)
     if not isinstance(payload, list):
         raise ValueError("Binance klines response must be a list")
     candles = validate_candles([_candle_from_binance_row(row) for row in payload])
@@ -273,9 +303,7 @@ def load_binance_klines_range(
             start_time_ms=cursor_ms,
             end_time_ms=end_ms - 1,
         )
-        request = Request(url, headers={"Accept": "application/json"})
-        with urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        payload = _fetch_json(url, timeout)
         if not isinstance(payload, list):
             raise ValueError("Binance klines response must be a list")
         if not payload:
