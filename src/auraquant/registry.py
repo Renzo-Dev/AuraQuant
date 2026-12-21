@@ -19,7 +19,7 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 
 from .research import CONTEXT, Config, _decimal, config_to_dict, _unique_object, load_candles, parse_config, serialize_report
-from .research_evaluation import drawdown_matched_benchmark, run_walk_forward
+from .research_evaluation import drawdown_matched_benchmark, rebalanced_matched_benchmark, run_walk_forward
 
 GENESIS = '0' * 64
 DEFAULT_CRITERION = {
@@ -37,9 +37,20 @@ DEFAULT_CRITERION_V2 = {
     'min_worst_fold_return': '-0.03',
     'mean_return_minus_matched_above': '0',
 }
-_DEFAULTS = {1: DEFAULT_CRITERION, 2: DEFAULT_CRITERION_V2}
+# v3 compares with a constant weight rebalanced on the same daily schedule, sized to the
+# strategy's max drawdown, so timing must beat plain rebalancing (decided after H-004/H-005).
+DEFAULT_CRITERION_V3 = {
+    'version': 3,
+    'of_folds': 5,
+    'min_folds_beating_rebalanced_benchmark': 4,
+    'min_worst_fold_return': '-0.03',
+    'mean_return_minus_rebalanced_above': '0',
+}
+_DEFAULTS = {1: DEFAULT_CRITERION, 2: DEFAULT_CRITERION_V2, 3: DEFAULT_CRITERION_V3}
 _KEYS = {1: ('min_folds_beating_capped_benchmark', 'mean_return_minus_capped_above'),
-         2: ('min_folds_beating_matched_benchmark', 'mean_return_minus_matched_above')}
+         2: ('min_folds_beating_matched_benchmark', 'mean_return_minus_matched_above'),
+         3: ('min_folds_beating_rebalanced_benchmark', 'mean_return_minus_rebalanced_above')}
+_KIND = {2: 'matched', 3: 'rebalanced'}
 HYPOTHESIS_KEYS = {'id', 'family', 'statement', 'rationale', 'criterion'}
 _ID = re.compile(r'H-\d{3,}')
 _FAMILY = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
@@ -112,21 +123,25 @@ def validate_criterion(criterion: object) -> dict:
     return criterion
 
 
-def matched_benchmarks(report: dict, candles, cfg: Config) -> list[dict]:
-    """Per fold, buy-and-hold sized so its max drawdown does not exceed the strategy's."""
+def matched_benchmarks(report: dict, candles, cfg: Config, version: int = 2) -> list[dict]:
+    """Per fold, a passive reference sized so its max drawdown does not exceed the strategy's."""
     index = {c.open_time.isoformat(): i for i, c in enumerate(candles)}
     result = []
     for fold in report['folds']:
         start = index[fold['test_start']]
         test = candles[start:start + fold['test_count']]
-        result.append(drawdown_matched_benchmark(test, cfg, Decimal(fold['strategy']['max_drawdown'])))
+        target = Decimal(fold['strategy']['max_drawdown'])
+        if version == 3:
+            result.append(rebalanced_matched_benchmark(test, cfg, target, history=candles[max(0, start - 3):start]))
+        else:
+            result.append(drawdown_matched_benchmark(test, cfg, target))
     return result
 
 
 def evaluate(report: dict, criterion: dict, matched: list[dict] | None = None) -> dict:
     """Apply a pre-registered criterion; equal mean returns do not count as an edge."""
-    if criterion_version(criterion) == 2:
-        return _evaluate_v2(report, criterion, matched)
+    if criterion_version(criterion) in _KIND:
+        return _evaluate_matched(report, criterion, matched)
     with localcontext(CONTEXT):
         folds = report['folds']
         capped_mean = sum((Decimal(f['capped_benchmark']['total_return']) for f in folds), Decimal(0)) / len(folds)
@@ -141,7 +156,10 @@ def evaluate(report: dict, criterion: dict, matched: list[dict] | None = None) -
                     mean_return_minus_capped=str(excess))
 
 
-def _evaluate_v2(report: dict, criterion: dict, matched: list[dict]) -> dict:
+def _evaluate_matched(report: dict, criterion: dict, matched: list[dict]) -> dict:
+    version = criterion_version(criterion)
+    kind = _KIND[version]
+    beat_key, above_key = _KEYS[version]
     with localcontext(CONTEXT):
         returns = [Decimal(f['strategy']['total_return']) for f in report['folds']]
         references = [Decimal(m['total_return']) for m in matched]
@@ -149,17 +167,17 @@ def _evaluate_v2(report: dict, criterion: dict, matched: list[dict]) -> dict:
         excess = Decimal(report['summary']['mean_return']) - matched_mean
         beating = sum(r > m for r, m in zip(returns, references))
         worst = Decimal(report['summary']['worst_return'])
-        passed = (beating >= criterion['min_folds_beating_matched_benchmark']
+        passed = (beating >= criterion[beat_key]
                   and worst >= Decimal(criterion['min_worst_fold_return'])
-                  and excess > Decimal(criterion['mean_return_minus_matched_above']))
-        return dict(passed=passed, criterion_version=2, folds_beating_matched_benchmark=beating,
-                    worst_fold_return=str(worst), mean_return=report['summary']['mean_return'],
-                    matched_mean_return=str(matched_mean), mean_return_minus_matched=str(excess),
-                    matched_benchmarks=matched)
+                  and excess > Decimal(criterion[above_key]))
+        return {'passed': passed, 'criterion_version': version, f'folds_beating_{kind}_benchmark': beating,
+                'worst_fold_return': str(worst), 'mean_return': report['summary']['mean_return'],
+                f'{kind}_mean_return': str(matched_mean), f'mean_return_minus_{kind}': str(excess),
+                'matched_benchmarks': matched}
 
 
 def _summary(e: dict) -> str:
-    kind = 'matched' if e.get('criterion_version') == 2 else 'capped'
+    kind = _KIND.get(e.get('criterion_version'), 'capped')
     return (f"mean {e['mean_return']} vs {kind} {e[f'{kind}_mean_return']}, "
             f"beating {kind} {e[f'folds_beating_{kind}_benchmark']} folds, worst {e['worst_fold_return']}")
 
@@ -226,7 +244,8 @@ class Registry:
         return versions[-1] if versions else 1
 
     def _evaluate(self, report: dict, criterion: dict, candles, cfg: Config) -> dict:
-        matched = matched_benchmarks(report, candles, cfg) if criterion_version(criterion) == 2 else None
+        version = criterion_version(criterion)
+        matched = matched_benchmarks(report, candles, cfg, version) if version in _KIND else None
         return evaluate(report, criterion, matched)
 
     def set_policy(self, version: int, reason: str) -> dict:

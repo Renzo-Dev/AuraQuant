@@ -121,3 +121,44 @@ def drawdown_matched_benchmark(candles: list[Candle], config: Config, target_dra
         return dict(policy='drawdown_matched_buy_and_hold', allocation_fraction=str(allocation),
                     quantity=best['quantity'], total_return=best['total_return'], max_drawdown=best['max_drawdown'],
                     target_drawdown=str(target_drawdown))
+
+
+REBALANCED_BAND = Decimal('0.2')
+
+
+def rebalanced_matched_benchmark(candles: list[Candle], config, target_drawdown: Decimal, *, history=(),
+                                 iterations: int = 40) -> dict:
+    """Largest constant weight, rebalanced daily with a 20% band, whose max drawdown stays within the target.
+
+    Uses the volatility-target simulator with an unreachable volatility target, so the weight
+    always equals its cap. Fees, slippage, quantity step and cash come from the strategy config.
+    """
+    from .vol_target import VolTargetConfig, simulate_vol_target
+
+    def run(weight: Decimal) -> dict:
+        control = VolTargetConfig(strategy='vol_target', symbol=config.symbol,
+                                  timeframe_seconds=config.timeframe_seconds, initial_cash=config.initial_cash,
+                                  fee_bps=config.fee_bps, slippage_bps=config.slippage_bps,
+                                  quantity_step=config.quantity_step, max_position_fraction=weight, vol_window=2,
+                                  target_volatility=Decimal('1e12'), rebalance_band=REBALANCED_BAND)
+        return simulate_vol_target(candles, control, 'benchmark', history=list(history)[-3:])
+
+    with localcontext(CONTEXT):
+        full = run(Decimal(1))
+        if Decimal(full['max_drawdown']) <= target_drawdown:
+            best, weight = full, Decimal(1)
+        else:
+            low, high, best, weight = Decimal(0), Decimal(1), None, Decimal(0)
+            for _ in range(iterations):
+                middle = (low + high) / 2
+                trial = run(middle)
+                if Decimal(trial['max_drawdown']) <= target_drawdown:
+                    low, best, weight = middle, trial, middle
+                else:
+                    high = middle
+        if best is None or not best['fills']:
+            return dict(policy='drawdown_matched_constant_weight_rebalanced', weight='0', total_return='0',
+                        max_drawdown='0', target_drawdown=str(target_drawdown), rebalances=0)
+        return dict(policy='drawdown_matched_constant_weight_rebalanced', weight=str(weight),
+                    total_return=best['total_return'], max_drawdown=best['max_drawdown'],
+                    target_drawdown=str(target_drawdown), rebalances=best['trade_count'])
