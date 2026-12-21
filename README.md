@@ -116,6 +116,7 @@ python -m auraquant research verify
 ```
 
 - A hypothesis states its decision criterion before any run. The default requires beating the capped buy-and-hold in at least 4 of 5 folds, no fold worse than -3%, and a mean fold return strictly above the capped reference. A hypothesis may tighten these rules but never loosen them.
+- Criterion v2 (the default since the policy record of 2026-12-21) keeps the thresholds but compares each fold with buy-and-hold sized, by deterministic bisection, to the largest allocation whose max drawdown does not exceed the strategy's own. `research policy --criterion-version N --reason TEXT` moves the default forward only; earlier hypotheses keep the criterion they were registered with.
 - `run` accepts only the sealed development file (hash checked) and records each attempt, numbered within its family. Results that miss the criterion are recorded too.
 - `freeze` fixes a config that already has a development run. After that, `holdout` evaluates the frozen config once. The read is recorded before the report is written, and a budget limits reads per epoch. Verdicts are computed, not interpreted.
 - Every record carries its own SHA-256 and the previous record's, and the manifest is hashed into the epoch record. Edits are detectable but not prevented: a single local user can rewrite any file, so the committed git history is the anchor. Opening the holdout file by hand defeats the purpose and cannot be detected.

@@ -1,0 +1,7 @@
+{
+  "id": "H-003",
+  "family": "sma-crossover",
+  "statement": "The H-002 config (SMA 20/50, entries only above the 1200-bar SMA, 1% stop-risk sizing, 20% cap) beats buy-and-hold sized to the same max drawdown in each fold.",
+  "rationale": "First hypothesis under criterion v2. The config is not new: its development results were seen under H-002, so a development pass is weak evidence and only the holdout can count. Attempt 3 in the sma-crossover family.",
+  "criterion": {"version": 2, "of_folds": 5, "min_folds_beating_matched_benchmark": 4, "min_worst_fold_return": "-0.03", "mean_return_minus_matched_above": "0"}
+}

@@ -87,3 +87,32 @@ def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: 
 
 def _beating(windows: list[dict], key: str) -> int:
     return sum(Decimal(w['strategy']['total_return']) > Decimal(w[key]['total_return']) for w in windows)
+
+
+def drawdown_matched_benchmark(candles: list[Candle], config: Config, target_drawdown: Decimal,
+                               iterations: int = 40) -> dict:
+    """Largest buy-and-hold allocation whose max drawdown does not exceed the target.
+
+    Drawdown is nondecreasing in allocation, so a fixed-length bisection is deterministic.
+    Allocation 0 (cash) is returned when even a tiny position exceeds the target.
+    """
+    with localcontext(CONTEXT):
+        full = benchmark(candles, config)
+        if Decimal(full['max_drawdown']) <= target_drawdown:
+            best, allocation = full, Decimal(1)
+        else:
+            low, high, best, allocation = Decimal(0), Decimal(1), None, Decimal(0)
+            for _ in range(iterations):
+                middle = (low + high) / 2
+                trial = benchmark(candles, config, middle)
+                if Decimal(trial['max_drawdown']) <= target_drawdown:
+                    low, best, allocation = middle, trial, middle
+                else:
+                    high = middle
+        if best is None or not Decimal(best['quantity']):
+            # A rounded-to-zero position is cash, whatever allocation produced it.
+            return dict(policy='drawdown_matched_buy_and_hold', allocation_fraction='0', quantity='0',
+                        total_return='0', max_drawdown='0', target_drawdown=str(target_drawdown))
+        return dict(policy='drawdown_matched_buy_and_hold', allocation_fraction=str(allocation),
+                    quantity=best['quantity'], total_return=best['total_return'], max_drawdown=best['max_drawdown'],
+                    target_drawdown=str(target_drawdown))

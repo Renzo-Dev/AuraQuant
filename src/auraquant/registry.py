@@ -19,7 +19,7 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 
 from .research import CONTEXT, Config, _decimal, config_to_dict, _unique_object, load_candles, parse_config, serialize_report
-from .research_evaluation import run_walk_forward
+from .research_evaluation import drawdown_matched_benchmark, run_walk_forward
 
 GENESIS = '0' * 64
 DEFAULT_CRITERION = {
@@ -28,6 +28,18 @@ DEFAULT_CRITERION = {
     'min_worst_fold_return': '-0.03',
     'mean_return_minus_capped_above': '0',
 }
+# v2 compares each fold with buy-and-hold sized to the strategy's own max drawdown
+# (owner decision 2026-12-21, after H-001 and H-002 failed v1; recorded as a policy record).
+DEFAULT_CRITERION_V2 = {
+    'version': 2,
+    'of_folds': 5,
+    'min_folds_beating_matched_benchmark': 4,
+    'min_worst_fold_return': '-0.03',
+    'mean_return_minus_matched_above': '0',
+}
+_DEFAULTS = {1: DEFAULT_CRITERION, 2: DEFAULT_CRITERION_V2}
+_KEYS = {1: ('min_folds_beating_capped_benchmark', 'mean_return_minus_capped_above'),
+         2: ('min_folds_beating_matched_benchmark', 'mean_return_minus_matched_above')}
 HYPOTHESIS_KEYS = {'id', 'family', 'statement', 'rationale', 'criterion'}
 _ID = re.compile(r'H-\d{3,}')
 _FAMILY = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
@@ -73,27 +85,48 @@ def _publish(path: Path, content: bytes) -> None:
             temp.unlink(missing_ok=True)
 
 
+def criterion_version(criterion: dict) -> int:
+    return criterion.get('version', 1)
+
+
 def validate_criterion(criterion: object) -> dict:
-    if not isinstance(criterion, dict) or set(criterion) != set(DEFAULT_CRITERION):
-        raise RegistryError(f'criterion must contain exactly {sorted(DEFAULT_CRITERION)}')
-    folds, beating = criterion['of_folds'], criterion['min_folds_beating_capped_benchmark']
+    if not isinstance(criterion, dict):
+        raise RegistryError('criterion must be an object')
+    version = criterion_version(criterion)
+    default = _DEFAULTS.get(version) if type(version) is int else None
+    if default is None or set(criterion) != set(default):
+        raise RegistryError(f'criterion must match a known version; v2 keys: {sorted(DEFAULT_CRITERION_V2)}')
+    beat_key, above_key = _KEYS[version]
+    folds, beating = criterion['of_folds'], criterion[beat_key]
     if type(folds) is not int or type(beating) is not int or folds < 2 or not 1 <= beating <= folds:
         raise RegistryError('of_folds must be an integer >= 2 and min_folds_beating in [1, of_folds]')
     try:
         worst = _decimal(criterion['min_worst_fold_return'])
-        above = _decimal(criterion['mean_return_minus_capped_above'])
+        above = _decimal(criterion[above_key])
     except ValueError as exc:
         raise RegistryError(f'criterion: {exc}') from exc
-    default = DEFAULT_CRITERION
-    if (beating * default['of_folds'] < default['min_folds_beating_capped_benchmark'] * folds
+    if (beating * default['of_folds'] < default[beat_key] * folds
             or worst < Decimal(default['min_worst_fold_return'])
-            or above < Decimal(default['mean_return_minus_capped_above'])):
+            or above < Decimal(default[above_key])):
         raise RegistryError('criterion may tighten the default but not loosen it')
     return criterion
 
 
-def evaluate(report: dict, criterion: dict) -> dict:
+def matched_benchmarks(report: dict, candles, cfg: Config) -> list[dict]:
+    """Per fold, buy-and-hold sized so its max drawdown does not exceed the strategy's."""
+    index = {c.open_time.isoformat(): i for i, c in enumerate(candles)}
+    result = []
+    for fold in report['folds']:
+        start = index[fold['test_start']]
+        test = candles[start:start + fold['test_count']]
+        result.append(drawdown_matched_benchmark(test, cfg, Decimal(fold['strategy']['max_drawdown'])))
+    return result
+
+
+def evaluate(report: dict, criterion: dict, matched: list[dict] | None = None) -> dict:
     """Apply a pre-registered criterion; equal mean returns do not count as an edge."""
+    if criterion_version(criterion) == 2:
+        return _evaluate_v2(report, criterion, matched)
     with localcontext(CONTEXT):
         folds = report['folds']
         capped_mean = sum((Decimal(f['capped_benchmark']['total_return']) for f in folds), Decimal(0)) / len(folds)
@@ -106,6 +139,29 @@ def evaluate(report: dict, criterion: dict) -> dict:
         return dict(passed=passed, folds_beating_capped_benchmark=beating, worst_fold_return=str(worst),
                     mean_return=report['summary']['mean_return'], capped_mean_return=str(capped_mean),
                     mean_return_minus_capped=str(excess))
+
+
+def _evaluate_v2(report: dict, criterion: dict, matched: list[dict]) -> dict:
+    with localcontext(CONTEXT):
+        returns = [Decimal(f['strategy']['total_return']) for f in report['folds']]
+        references = [Decimal(m['total_return']) for m in matched]
+        matched_mean = sum(references, Decimal(0)) / len(references)
+        excess = Decimal(report['summary']['mean_return']) - matched_mean
+        beating = sum(r > m for r, m in zip(returns, references))
+        worst = Decimal(report['summary']['worst_return'])
+        passed = (beating >= criterion['min_folds_beating_matched_benchmark']
+                  and worst >= Decimal(criterion['min_worst_fold_return'])
+                  and excess > Decimal(criterion['mean_return_minus_matched_above']))
+        return dict(passed=passed, criterion_version=2, folds_beating_matched_benchmark=beating,
+                    worst_fold_return=str(worst), mean_return=report['summary']['mean_return'],
+                    matched_mean_return=str(matched_mean), mean_return_minus_matched=str(excess),
+                    matched_benchmarks=matched)
+
+
+def _summary(e: dict) -> str:
+    kind = 'matched' if e.get('criterion_version') == 2 else 'capped'
+    return (f"mean {e['mean_return']} vs {kind} {e[f'{kind}_mean_return']}, "
+            f"beating {kind} {e[f'folds_beating_{kind}_benchmark']} folds, worst {e['worst_fold_return']}")
 
 
 class Registry:
@@ -163,6 +219,25 @@ class Registry:
     @staticmethod
     def _find(records: list[dict], record_type: str, hypothesis_id: str) -> list[dict]:
         return [r for r in records if r['type'] == record_type and r.get('hypothesis_id') == hypothesis_id]
+
+    @staticmethod
+    def _policy(records: list[dict]) -> int:
+        versions = [r['criterion_version'] for r in records if r['type'] == 'policy']
+        return versions[-1] if versions else 1
+
+    def _evaluate(self, report: dict, criterion: dict, candles, cfg: Config) -> dict:
+        matched = matched_benchmarks(report, candles, cfg) if criterion_version(criterion) == 2 else None
+        return evaluate(report, criterion, matched)
+
+    def set_policy(self, version: int, reason: str) -> dict:
+        records, _ = self._state()
+        current = self._policy(records)
+        if type(version) is not int or version <= current or version not in _DEFAULTS:
+            raise RegistryError(f'criterion policy can only move forward from version {current}')
+        if not isinstance(reason, str) or not reason.strip():
+            raise RegistryError('a policy change needs a reason')
+        return self._append(records, 'policy', criterion_version=version, previous_version=current,
+                            reason=reason.strip(), default_criterion=_DEFAULTS[version])
 
     def _hypothesis(self, records: list[dict], hypothesis_id: str) -> dict:
         found = [r for r in records if r['type'] == 'hypothesis' and r['hypothesis_id'] == hypothesis_id]
@@ -237,6 +312,9 @@ class Registry:
             if not isinstance(values[key], str) or not values[key].strip():
                 raise RegistryError(f'{key} must be a nonempty string')
         validate_criterion(values['criterion'])
+        policy = self._policy(records)
+        if criterion_version(values['criterion']) != policy:
+            raise RegistryError(f'new hypotheses must use criterion version {policy}')
         if any(r['type'] == 'hypothesis' and r['hypothesis_id'] == values['id'] for r in records):
             raise RegistryError(f"hypothesis {values['id']} already exists")
         return self._append(records, 'hypothesis', hypothesis_id=values['id'], family=values['family'],
@@ -252,7 +330,7 @@ class Registry:
         candles, digest = self._load(data_path, manifest, 'development')
         criterion = hypothesis['criterion']
         report, content = self._report(candles, cfg, digest, criterion['of_folds'])
-        result = evaluate(report, criterion)
+        result = self._evaluate(report, criterion, candles, cfg)
         family_runs = [r for r in records if r['type'] == 'run' and r['family'] == hypothesis['family']]
         config = _config_dict(cfg)
         record = self._append(
@@ -291,7 +369,7 @@ class Registry:
         candles, digest = self._load(data_path, manifest, 'holdout')
         cfg = parse_config(json.dumps(frozen[0]['config']))
         report, content = self._report(candles, cfg, digest, hypothesis['criterion']['of_folds'])
-        result = evaluate(report, hypothesis['criterion'])
+        result = self._evaluate(report, hypothesis['criterion'], candles, cfg)
         family_runs = sum(r['type'] == 'run' and r['family'] == hypothesis['family'] for r in records)
         # Record before saving the report, so a crash can never leave an uncounted read.
         record = self._append(
@@ -312,7 +390,7 @@ class Registry:
         used = sum(r['type'] == 'holdout' and r['epoch'] == manifest['epoch'] for r in records)
         lines = [f"epoch {manifest['epoch']}: {manifest['symbol']} {manifest['timeframe_seconds']}s, "
                  f"development until {manifest['development']['end']}, holdout {hold['start']}..{hold['end']}, "
-                 f"holdout reads {used}/{hold['max_reads_total']}"]
+                 f"holdout reads {used}/{hold['max_reads_total']}, criterion policy {self._policy(records)}"]
         families: dict[str, int] = {}
         for record in records:
             if record['type'] == 'run':
@@ -363,6 +441,9 @@ def add_parser(commands, datetime_arg) -> None:
     holdout = sub.add_parser('holdout', help='single holdout evaluation of a frozen hypothesis')
     holdout.add_argument('--id', required=True)
     holdout.add_argument('--data', type=Path, required=True)
+    policy = sub.add_parser('policy', help='move the default criterion to a newer version (one way)')
+    policy.add_argument('--criterion-version', type=int, required=True)
+    policy.add_argument('--reason', required=True)
     sub.add_parser('status', help='hypotheses, attempts and holdout budget')
     sub.add_parser('verify', help='check hash chain and manifest')
 
@@ -392,20 +473,17 @@ def main(args) -> int:
         message = f"registered {reg.add_hypothesis(args.file)['hypothesis_id']}"
     elif command == 'run':
         record = reg.run(args.id, args.config, args.data)
-        e = record['evaluation']
         message = (f"{args.id} attempt {record['attempt_in_family']} in {record['family']}: "
-                   f"mean {e['mean_return']} vs capped {e['capped_mean_return']}, "
-                   f"beating capped {e['folds_beating_capped_benchmark']} folds, worst {e['worst_fold_return']}; "
-                   f"criterion met: {record['development_criterion_met']}")
+                   f"{_summary(record['evaluation'])}; criterion met: {record['development_criterion_met']}")
     elif command == 'freeze':
         message = f"froze {args.id} config {reg.freeze(args.id, args.config)['config_sha256'][:12]}"
     elif command == 'holdout':
         record = reg.holdout(args.id, args.data)
-        e = record['evaluation']
-        message = (f"{args.id} holdout verdict: {record['verdict'].upper()} "
-                   f"(mean {e['mean_return']} vs capped {e['capped_mean_return']}, "
-                   f"beating capped {e['folds_beating_capped_benchmark']}, worst {e['worst_fold_return']}; "
+        message = (f"{args.id} holdout verdict: {record['verdict'].upper()} ({_summary(record['evaluation'])}; "
                    f"after {record['development_runs_in_family']} development runs in family)")
+    elif command == 'policy':
+        record = reg.set_policy(args.criterion_version, args.reason)
+        message = f"criterion policy {record['previous_version']} -> {record['criterion_version']}"
     elif command == 'verify':
         message = reg.verify()
     else:
