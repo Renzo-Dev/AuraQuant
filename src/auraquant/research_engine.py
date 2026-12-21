@@ -7,6 +7,10 @@ from .research import Config, config_to_dict
 
 
 def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) -> dict:
+    from .vol_target import VolTargetConfig, simulate_vol_target
+
+    if isinstance(config, VolTargetConfig):
+        return simulate_vol_target(candles, config, digest, history=history)
     if not candles:
         raise ValueError('at least one candle required')
     zero = Decimal(0)

@@ -86,6 +86,10 @@ SMA crossings on completed closes execute at the next open. The first full SMA p
 
 The separate schema includes raw CSV SHA-256, normalized configuration, fills, closed trades, risk rejections, cash, marked position, fees, PnL, close equity and drawdown. Decimal calculations use a fixed precision of 28, independent of the caller's decimal context. Identical inputs and software yield identical output bytes. Open-position valuation uses the last close and does not assume exit fees or guarantee executable liquidation value. No profitability or statistical-significance claim follows from the report.
 
+### Volatility-targeted exposure
+
+A config with `"strategy": "vol_target"` (see `research/configs/vol-target-10-30d.json`) switches the strict simulator to a long-only target-weight strategy. At the last bar close of each UTC day, the target weight is `min(max_position_fraction, target_volatility / realized volatility)`. Realized volatility is the annualized sample standard deviation of the last `vol_window` close-to-close returns. The order executes at the next open, sized against the cost-inclusive price so the post-trade weight stays within the target, and only if the target quantity differs from the current one by more than `rebalance_band`. Warmup history (`vol_window + 1` closes) never trades. A very large `target_volatility` gives a constant-weight rebalanced control. Reports add `average_exposure`; `closed_trades` is empty because positions are adjusted rather than opened and closed.
+
 ### Strict walk-forward evaluation
 
 The same strict contract can evaluate fixed parameters over consecutive chronological windows:

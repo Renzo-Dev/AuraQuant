@@ -52,9 +52,14 @@ def benchmark(candles: list[Candle], config: Config, allocation: Decimal = Decim
 def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: int = 5) -> dict:
     if type(folds) is not int or folds < 2:
         raise ValueError('folds must be an integer >= 2')
-    warmup = max(config.slow_window, config.trend_filter_window or 0)
+    from .vol_target import VolTargetConfig, warmup as vol_warmup
+
+    if isinstance(config, VolTargetConfig):
+        warmup = vol_warmup(config)
+    else:
+        warmup = max(config.slow_window, config.trend_filter_window or 0)
     if len(candles) < warmup + 2 * folds:
-        raise ValueError('insufficient history: require warmup (max of slow and trend windows) + 2 * folds candles')
+        raise ValueError('insufficient history: require strategy warmup + 2 * folds candles')
     with localcontext(CONTEXT):
         size, remainder = divmod(len(candles) - warmup, folds)
         start = warmup

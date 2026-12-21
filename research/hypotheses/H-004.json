@@ -1,0 +1,7 @@
+{
+  "id": "H-004",
+  "family": "volatility-targeting",
+  "statement": "Holding BTCUSDT with weight = 10% annualized target volatility / trailing 30-day (180-bar) realized volatility, capped at 20% of equity, rebalanced at the last 4h close of each UTC day only when target quantity differs from the current by more than 20%, beats buy-and-hold sized to the same max drawdown in each fold.",
+  "rationale": "Mechanism, not signal search: volatility clusters and large BTC drawdowns tend to occur when volatility is already high, so cutting exposure as volatility rises should lose less per unit of drawdown than a constant weight (volatility-managed portfolios, Moreira and Muir 2017). Parameters are conventional and fixed before any run: 30-day window, 10% target chosen so typical weights sit near the 20% cap, daily rebalance with a 20% band to limit costs. Same fees (10 bps) and slippage (5 bps) as earlier hypotheses. First attempt in this family.",
+  "criterion": {"version": 2, "of_folds": 5, "min_folds_beating_matched_benchmark": 4, "min_worst_fold_return": "-0.03", "mean_return_minus_matched_above": "0"}
+}

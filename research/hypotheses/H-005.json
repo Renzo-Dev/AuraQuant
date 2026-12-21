@@ -1,0 +1,7 @@
+{
+  "id": "H-005",
+  "family": "volatility-targeting",
+  "statement": "Control for H-004: constant 20% weight (target_volatility 1000, so the cap always binds), same daily schedule, 20% band, fees and slippage. Beats buy-and-hold sized to the same max drawdown in each fold.",
+  "rationale": "The v2 benchmark is a drifting buy-and-hold, while H-004 rebalances daily. This control separates the effect of rebalancing from the effect of volatility timing. Registered after seeing H-004 development results; it is a diagnostic, not a candidate for the holdout.",
+  "criterion": {"version": 2, "of_folds": 5, "min_folds_beating_matched_benchmark": 4, "min_worst_fold_return": "-0.03", "mean_return_minus_matched_above": "0"}
+}
