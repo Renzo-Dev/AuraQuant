@@ -1,11 +1,10 @@
 """Fixed-parameter chronological evaluation, not a sealed holdout study."""
 
-from dataclasses import asdict
 from decimal import Decimal, ROUND_FLOOR, localcontext
 from statistics import median
 
 from .domain import Candle
-from .research import CONTEXT, Config
+from .research import CONTEXT, Config, config_to_dict
 from .research_engine import simulate
 
 
@@ -53,16 +52,17 @@ def benchmark(candles: list[Candle], config: Config, allocation: Decimal = Decim
 def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: int = 5) -> dict:
     if type(folds) is not int or folds < 2:
         raise ValueError('folds must be an integer >= 2')
-    if len(candles) < config.slow_window + 2 * folds:
-        raise ValueError('insufficient history: require slow_window + 2 * folds candles')
+    warmup = max(config.slow_window, config.trend_filter_window or 0)
+    if len(candles) < warmup + 2 * folds:
+        raise ValueError('insufficient history: require warmup (max of slow and trend windows) + 2 * folds candles')
     with localcontext(CONTEXT):
-        size, remainder = divmod(len(candles) - config.slow_window, folds)
-        start = config.slow_window
+        size, remainder = divmod(len(candles) - warmup, folds)
+        start = warmup
         windows = []
         for index in range(folds):
             end = start + size + (index < remainder)
             test = candles[start:end]
-            history = candles[start-config.slow_window:start]
+            history = candles[start-warmup:start]
             strategy = simulate(test, config, digest, history=history)
             windows.append(dict(index=index + 1, warmup_start=history[0].open_time.isoformat(),
                                 warmup_end=history[-1].open_time.isoformat(), test_start=test[0].open_time.isoformat(),
@@ -73,7 +73,7 @@ def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: 
         returns = [Decimal(w['strategy']['total_return']) for w in windows]
         return dict(report_type='strict_walk_forward', schema_version=2, package_version='0.1.0',
                     data_sha256=digest, data_hash_scope='full_input_csv',
-                    config={k: str(v) if isinstance(v, Decimal) else v for k, v in asdict(config).items()},
+                    config=config_to_dict(config),
                     limitations=['Fixed parameters; no optimization or protected holdout.',
                                  'Independent capital resets; fold returns must not be compounded.',
                                  'Fully invested passive benchmark is not risk matched.',

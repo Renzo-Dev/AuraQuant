@@ -102,7 +102,8 @@ def test_strict_walk_forward_cli_reproducibility_and_errors(tmp_path):
     source = tmp_path/'candles.csv'
     source.write_text('timestamp,open,high,low,close,volume\n' + ''.join(f'{b.open_time.isoformat()},{b.open},{b.high},{b.low},{b.close},{b.volume}\n' for b in data))
     config_path = tmp_path/'config.json'
-    config_path.write_text(json.dumps({k: str(v) if isinstance(v,D) else v for k,v in asdict(cfg()).items()}))
+    from auraquant.research import config_to_dict
+    config_path.write_text(json.dumps(config_to_dict(cfg())))
     args = ['walk-forward','--data',str(source),'--config',str(config_path),'--folds','3']
     a, b = tmp_path/'a.json', tmp_path/'b.json'
     assert main(args + ['--output', str(a)]) == 0

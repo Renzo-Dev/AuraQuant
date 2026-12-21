@@ -31,6 +31,17 @@ class Config:
     max_position_fraction: Decimal
     stop_fraction: Decimal
     quantity_step: Decimal
+    # Optional: enter only when the signal close is above the SMA of this many closes.
+    trend_filter_window: int | None = None
+
+
+OPTIONAL_KEYS = {'trend_filter_window'}
+
+
+def config_to_dict(cfg: Config) -> dict:
+    """Serialize a config; unset optional keys are omitted so older reports stay byte-identical."""
+    return {k: str(v) if isinstance(v, Decimal) else v for k, v in asdict(cfg).items()
+            if not (k in OPTIONAL_KEYS and v is None)}
 
 
 def _decimal(value: object) -> Decimal:
@@ -60,7 +71,8 @@ def load_config(path: Path) -> Config:
 
 def parse_config(text: str) -> Config:
     values = json.loads(text, object_pairs_hook=_unique_object)
-    if not isinstance(values, dict) or set(values) != set(Config.__dataclass_fields__):
+    required = set(Config.__dataclass_fields__) - OPTIONAL_KEYS
+    if not isinstance(values, dict) or not required <= set(values) <= required | OPTIONAL_KEYS:
         raise ValueError('config must contain exactly the documented keys')
     if not isinstance(values['symbol'], str) or not values['symbol'].strip():
         raise ValueError('symbol must be a nonempty string')
@@ -69,7 +81,11 @@ def parse_config(text: str) -> Config:
             raise ValueError(f'{key} must be a positive integer')
     if values['fast_window'] >= values['slow_window']:
         raise ValueError('fast_window must be less than slow_window')
-    for key in set(values) - {'symbol', 'timeframe_seconds', 'fast_window', 'slow_window'}:
+    if 'trend_filter_window' in values:
+        window = values['trend_filter_window']
+        if type(window) is not int or window < values['slow_window']:
+            raise ValueError('trend_filter_window must be an integer >= slow_window')
+    for key in set(values) - {'symbol', 'timeframe_seconds', 'fast_window', 'slow_window'} - OPTIONAL_KEYS:
         values[key] = _decimal(values[key])
     cfg = Config(**values)
     if cfg.initial_cash <= 0 or cfg.quantity_step <= 0:

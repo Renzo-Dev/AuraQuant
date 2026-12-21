@@ -1,0 +1,7 @@
+{
+  "id": "H-002",
+  "family": "sma-crossover",
+  "statement": "H-001 plus one change: a crossover entry is allowed only when the signal close is above the 1200-bar (200-day) SMA of closes. Exits, stops and sizing unchanged. Beats buy-and-hold capped at the same 20% position.",
+  "rationale": "H-001 lost mainly through entries outside uptrends. The 200-day average is a conventional trend definition chosen before looking at filtered results; no other window will be tried under this id. Fold boundaries differ from H-001 because warmup grows to 1200 bars.",
+  "criterion": {"of_folds": 5, "min_folds_beating_capped_benchmark": 4, "min_worst_fold_return": "-0.03", "mean_return_minus_capped_above": "0"}
+}

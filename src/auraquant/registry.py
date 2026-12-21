@@ -14,12 +14,11 @@ import os
 import re
 import sys
 import tempfile
-from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from pathlib import Path
 
-from .research import CONTEXT, Config, _decimal, _unique_object, load_candles, parse_config, serialize_report
+from .research import CONTEXT, Config, _decimal, config_to_dict, _unique_object, load_candles, parse_config, serialize_report
 from .research_evaluation import run_walk_forward
 
 GENESIS = '0' * 64
@@ -55,7 +54,7 @@ def _sha(data: bytes) -> str:
 
 
 def _config_dict(cfg: Config) -> dict:
-    return {k: str(v) if isinstance(v, Decimal) else v for k, v in asdict(cfg).items()}
+    return config_to_dict(cfg)
 
 
 def _publish(path: Path, content: bytes) -> None:

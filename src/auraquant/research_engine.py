@@ -1,10 +1,9 @@
 """Causal spot simulation with fixed stops and fee-aware risk sizing."""
 
-from dataclasses import asdict
 from decimal import Decimal, ROUND_FLOOR
 
 from .domain import Candle
-from .research import Config
+from .research import Config, config_to_dict
 
 
 def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) -> dict:
@@ -21,8 +20,9 @@ def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) 
     drawdown = zero
     pending = None
     previous = None
-    closes = [bar.close for bar in history[-config.slow_window:]]
-    if len(closes) == config.slow_window:
+    trend = config.trend_filter_window
+    closes = [bar.close for bar in history[-max(config.slow_window, trend or 0):]]
+    if len(closes) >= config.slow_window:
         previous = (sum(closes[-config.fast_window:], zero) / config.fast_window,
                     sum(closes, zero) / config.slow_window)
     fills, trades, rejections, equity_curve = [], [], [], []
@@ -90,7 +90,7 @@ def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) 
             fast = sum(closes[-config.fast_window:], zero) / config.fast_window
             slow = sum(closes[-config.slow_window:], zero) / config.slow_window
             if previous is not None:
-                if previous[0] <= previous[1] and fast > slow:
+                if previous[0] <= previous[1] and fast > slow and _above_trend(closes, trend):
                     pending = 'BUY'
                 elif previous[0] >= previous[1] and fast < slow:
                     pending = 'EXIT'
@@ -98,10 +98,19 @@ def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) 
     equity = cash + quantity * candles[-1].close
     return dict(schema_version=1, package_version='0.1.0', symbol=config.symbol,
                 timeframe_seconds=config.timeframe_seconds,
-                config={k: str(v) if isinstance(v, Decimal) else v for k,v in asdict(config).items()},
+                config=config_to_dict(config),
                 data_sha256=digest, start=candles[0].open_time.isoformat(), end=candles[-1].open_time.isoformat(),
                 fills=fills, closed_trades=trades, trade_count=len(trades), risk_rejections=rejections,
                 cash=str(cash), quantity=str(quantity), realized_pnl=str(realized),
                 unrealized_pnl=str(quantity * candles[-1].close - cost), fees=str(fees),
                 final_equity=str(equity), total_return=str(equity / config.initial_cash - 1),
                 max_drawdown=str(drawdown), equity_curve=equity_curve)
+
+
+def _above_trend(closes: list[Decimal], window: int | None) -> bool:
+    """No filter passes; too little history for the average blocks entry (fail closed)."""
+    if window is None:
+        return True
+    if len(closes) < window:
+        return False
+    return closes[-1] > sum(closes[-window:], Decimal(0)) / window
