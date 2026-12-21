@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException, InvalidOperation
 from pathlib import Path
 from typing import Sequence
 
@@ -48,6 +48,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("backtest", "paper", "walk-forward"):
         command = commands.add_parser(name, help=f"run a {name} using historical/public candles")
+        if name in {"backtest", "walk-forward"}:
+            command.add_argument("--data", type=Path, help="strict offline research CSV")
+            command.add_argument("--config", type=Path, help="strict research JSON configuration")
         command.add_argument("--csv", type=Path, help="local CSV candle file")
         command.add_argument("--symbol", default="BTCUSDT")
         command.add_argument("--interval", default="4h")
@@ -70,8 +73,37 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
-    args = parser.parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(arguments)
     try:
+        if getattr(args, "data", None) is not None or getattr(args, "config", None) is not None:
+            from . import research
+
+            allowed = {"--data", "--config", "--output"}
+            if args.command == "walk-forward":
+                allowed.add("--folds")
+            if any(token.startswith("--") and token.split("=", 1)[0] not in allowed for token in arguments):
+                names = ", ".join(sorted(allowed))
+                raise ValueError(f"strict research mode accepts only {names}; set strategy and costs in config")
+            if args.data is None or args.config is None:
+                raise ValueError("--data and --config must be supplied together")
+            if args.csv is not None or args.start_time is not None or args.end_time is not None or args.candles_output is not None:
+                raise ValueError("strict research mode cannot be combined with legacy data options")
+            if args.output is not None and args.output.resolve() in {args.data.resolve(), args.config.resolve()}:
+                raise ValueError("output must not overwrite data or config")
+            config = research.load_config(args.config)
+            candles, digest = research.load_candles(args.data, config.timeframe_seconds)
+            if args.command == "walk-forward":
+                from .research_evaluation import run_walk_forward as run_strict_walk_forward
+
+                payload = run_strict_walk_forward(candles, config, digest, folds=args.folds)
+            else:
+                payload = research.run_backtest(candles, config, digest)
+            if args.output is None:
+                sys.stdout.write(research.serialize_report(payload))
+            else:
+                research.write_report(args.output, payload)
+            return 0
         _validate_output_paths(args.output, getattr(args, "candles_output", None))
         start_time = getattr(args, "start_time", None)
         end_time = getattr(args, "end_time", None)
@@ -115,7 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             args.output.write_text(rendered, encoding="utf-8")
         return 0
-    except (OSError, ValueError, TimeoutError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, DecimalException, TimeoutError, json.JSONDecodeError) as exc:
         parser.print_usage(sys.stderr)
         sys.stderr.write(f"{parser.prog}: error: {exc}\n")
         return 2

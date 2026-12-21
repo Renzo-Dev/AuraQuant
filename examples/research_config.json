@@ -1,0 +1,13 @@
+{
+  "symbol": "SYNTHETIC-SPOT",
+  "timeframe_seconds": 3600,
+  "initial_cash": "10000",
+  "fast_window": 2,
+  "slow_window": 3,
+  "fee_bps": "10",
+  "slippage_bps": "5",
+  "risk_fraction": "0.01",
+  "max_position_fraction": "0.20",
+  "stop_fraction": "0.05",
+  "quantity_step": "0.001"
+}

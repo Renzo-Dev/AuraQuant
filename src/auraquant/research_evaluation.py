@@ -1,0 +1,75 @@
+"""Fixed-parameter chronological evaluation, not a sealed holdout study."""
+
+from dataclasses import asdict
+from decimal import Decimal, ROUND_FLOOR, localcontext
+from statistics import median
+
+from .domain import Candle
+from .research import CONTEXT, Config
+from .research_engine import simulate
+
+
+def benchmark(candles: list[Candle], config: Config) -> dict:
+    """Buy once with all affordable cash; mark without hypothetical exit fees."""
+    if not candles:
+        raise ValueError('benchmark requires candles')
+    with localcontext(CONTEXT):
+        cash = config.initial_cash
+        price = candles[0].open * (1 + config.slippage_bps / 10000)
+        fee_rate = config.fee_bps / 10000
+        raw = cash / (price * (1 + fee_rate))
+        quantity = (raw / config.quantity_step).to_integral_value(rounding=ROUND_FLOOR) * config.quantity_step
+        fee = price * quantity * fee_rate
+        cost = price * quantity + fee
+        rejection = None
+        if not quantity:
+            rejection = 'BELOW_QUANTITY_STEP'
+        elif cost > cash:
+            rejection = 'NUMERIC_LIMIT_EXCEEDED'
+        if rejection:
+            quantity, fee, cost = Decimal(0), Decimal(0), Decimal(0)
+        cash -= cost
+        peak = config.initial_cash
+        drawdown = Decimal(0)
+        curve = []
+        for bar in candles:
+            equity = cash + quantity * bar.close
+            peak = max(peak, equity)
+            drawdown = max(drawdown, (peak - equity) / peak)
+            curve.append(dict(timestamp=bar.open_time.isoformat(), equity=str(equity)))
+        return dict(policy='fully_invested_buy_and_hold', cash=str(cash), quantity=str(quantity),
+                    entry_price=str(price), fees=str(fee), rejection=rejection,
+                    final_equity=str(equity), total_return=str(equity / config.initial_cash - 1),
+                    max_drawdown=str(drawdown), equity_curve=curve)
+
+
+def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: int = 5) -> dict:
+    if type(folds) is not int or folds < 2:
+        raise ValueError('folds must be an integer >= 2')
+    if len(candles) < config.slow_window + 2 * folds:
+        raise ValueError('insufficient history: require slow_window + 2 * folds candles')
+    with localcontext(CONTEXT):
+        size, remainder = divmod(len(candles) - config.slow_window, folds)
+        start = config.slow_window
+        windows = []
+        for index in range(folds):
+            end = start + size + (index < remainder)
+            test = candles[start:end]
+            history = candles[start-config.slow_window:start]
+            strategy = simulate(test, config, digest, history=history)
+            windows.append(dict(index=index + 1, warmup_start=history[0].open_time.isoformat(),
+                                warmup_end=history[-1].open_time.isoformat(), test_start=test[0].open_time.isoformat(),
+                                test_end=test[-1].open_time.isoformat(), test_count=len(test),
+                                strategy=strategy, benchmark=benchmark(test, config)))
+            start = end
+        returns = [Decimal(w['strategy']['total_return']) for w in windows]
+        return dict(report_type='strict_walk_forward', schema_version=1, package_version='0.1.0',
+                    data_sha256=digest, data_hash_scope='full_input_csv',
+                    config={k: str(v) if isinstance(v, Decimal) else v for k, v in asdict(config).items()},
+                    limitations=['Fixed parameters; no optimization or protected holdout.',
+                                 'Independent capital resets; fold returns must not be compounded.',
+                                 'Fully invested passive benchmark is not risk matched.'],
+                    folds=windows, summary=dict(count=folds, weighting='equal_per_fold',
+                    mean_return=str(sum(returns, Decimal(0)) / folds), median_return=str(median(returns)),
+                    worst_return=str(min(returns)), positive_folds=sum(r > 0 for r in returns),
+                    beating_benchmark_folds=sum(Decimal(w['strategy']['total_return']) > Decimal(w['benchmark']['total_return']) for w in windows)))

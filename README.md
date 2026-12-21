@@ -65,6 +65,40 @@ Use `--output report.json` to write the report to a file. Strategy and cost para
 
 The default demonstration settings are a 20/50 SMA crossover, 0.10% fee, 0.05% adverse slippage, 95% cash allocation, and a 10,000 USDT starting balance. These are simulation defaults, not an approved risk policy.
 
+## Strict offline research mode
+
+A separate, opt-in contract adds fee-aware stop-risk sizing and fixed stop-losses without changing the existing `--csv`, `paper`, or `walk-forward` reports:
+
+```bash
+python -m auraquant backtest --data examples/synthetic_candles.csv \
+  --config examples/research_config.json --output research-report.json
+```
+
+The example candles are synthetic, not market evidence. The configuration values are teaching examples, not approved live risk limits. This mode never fetches data. Supply both `--data` and `--config`; only `--output` may accompany them. Strategy and costs come exclusively from the configuration. Omit `--output` to print JSON. Existing output files are never overwritten; choose a new filename for each saved report. Atomic no-clobber publication requires a filesystem supporting hard links.
+
+The strict CSV header is `timestamp,open,high,low,close,volume`. Timestamps identify completed candle opens, must include a timezone, and are normalized to UTC. Rows must be consecutive at `timeframe_seconds`; gaps, duplicates, invalid OHLC, nonfinite numbers, and empty datasets are rejected. The caller is responsible for supplying completed candles for the declared instrument and for verifying data provenance and licensing.
+
+Configuration keys are demonstrated in `examples/research_config.json`. Windows and timeframe are positive integers with `fast_window < slow_window`. Financial values must be JSON strings. Capital and quantity step must be positive; risk, position and stop fractions must lie strictly between zero and one. Fee and slippage are basis points in `[0, 10000)`. Unknown and duplicate keys are rejected.
+
+SMA crossings on completed closes execute at the next open. The first full SMA pair only initializes the strategy. A fixed stop is based on the slipped entry price; an existing stop crossed at the next open fills from that open before any pending signal. Otherwise an intrabar stop uses the stop reference price, including on the entry candle. Adverse slippage and fees apply on both sides. Stop gap losses can exceed the sizing budget. Quantity is rounded down to the configured step and capped by risk, position notional and fee-inclusive cash. A final check rejects numerically over-budget fills as `NUMERIC_LIMIT_EXCEEDED`, rather than permitting a negative cash balance. No shorting, leverage, adding to positions or forced final liquidation is modeled.
+
+The separate schema includes raw CSV SHA-256, normalized configuration, fills, closed trades, risk rejections, cash, marked position, fees, PnL, close equity and drawdown. Decimal calculations use a fixed precision of 28, independent of the caller's decimal context. Identical inputs and software yield identical output bytes. Open-position valuation uses the last close and does not assume exit fees or guarantee executable liquidation value. No profitability or statistical-significance claim follows from the report.
+
+### Strict walk-forward evaluation
+
+The same strict contract can evaluate fixed parameters over consecutive chronological windows:
+
+```bash
+python -m auraquant walk-forward --data examples/synthetic_evaluation.csv \
+  --config examples/research_config.json --folds 5 --output walk-forward-report.json
+```
+
+`examples/synthetic_evaluation.csv` is a generated hourly series, not market data. Only `--data`, `--config`, `--folds` (default 5, minimum 2) and `--output` are accepted; at least `slow_window + 2 * folds` candles are required.
+
+The first `slow_window` candles are never traded. The remaining candles are split into `folds` test windows that cover the tail exactly once; when the count does not divide evenly, earlier windows get one extra candle. Before each window, the preceding `slow_window` candles only seed the SMA state: they produce no orders, fills or equity, so a crossover on the last warmup candle is not executed at the first test open. Every fold starts flat with `initial_cash`; positions and balances never carry over, so fold returns must not be compounded into one equity curve. An open position at the end of a fold is marked at the last close, as in the strict backtest.
+
+Each fold also reports a passive reference: buy once at the first test open with all affordable fee-inclusive cash, then hold. It is not risk matched to the stop-sized strategy, and it assumes no exit fee. The summary gives equal-weighted mean, median and worst fold return, the count of positive folds and the count of folds beating the reference. Parameters are not optimized and no data are sealed as a protected holdout, so this evaluation is not out-of-sample evidence of an edge. The data hash covers the full input CSV.
+
 ## Tests
 
 ```bash
