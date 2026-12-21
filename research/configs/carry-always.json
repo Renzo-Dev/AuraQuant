@@ -1,0 +1,15 @@
+{
+  "strategy": "carry",
+  "symbol": "BTCUSDT",
+  "timeframe_seconds": 14400,
+  "initial_cash": "10000",
+  "spot_fee_bps": "10",
+  "futures_fee_bps": "5",
+  "slippage_bps": "5",
+  "quantity_step": "0.00001",
+  "margin_fraction": "0.5",
+  "maintenance_margin_rate": "0.004",
+  "rebalance_band": "0.5",
+  "funding_window": 0,
+  "funding_threshold": "0"
+}

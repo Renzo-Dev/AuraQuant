@@ -90,6 +90,12 @@ The separate schema includes raw CSV SHA-256, normalized configuration, fills, c
 
 A config with `"strategy": "vol_target"` (see `research/configs/vol-target-10-30d.json`) switches the strict simulator to a long-only target-weight strategy. At the last bar close of each UTC day, the target weight is `min(max_position_fraction, target_volatility / realized volatility)`. Realized volatility is the annualized sample standard deviation of the last `vol_window` close-to-close returns. The order executes at the next open, sized against the cost-inclusive price so the post-trade weight stays within the target, and only if the target quantity differs from the current one by more than `rebalance_band`. Warmup history (`vol_window + 1` closes) never trades. A very large `target_volatility` gives a constant-weight rebalanced control. Reports add `average_exposure`; `closed_trades` is empty because positions are adjusted rather than opened and closed.
 
+### Funding carry
+
+A config with `"strategy": "carry"` (see `research/configs/carry-always.json`) simulates a cash-and-carry: long spot and short an equal quantity of the USDT-M perpetual, with `margin_fraction` of capital held as 1x futures margin. Each bar settles funding at its open on the short held into it, executes pending orders with each leg at its own price, fees and slippage, then checks liquidation against the perpetual high. A liquidation loses the whole margin and the unhedged spot is sold at the next open. At each UTC day close the strategy decides to enter, exit (optional filter: mean of the last `funding_window` payments above `funding_threshold`) or rebalance when the margin ratio leaves the `rebalance_band`. A rebalance closes and reopens both legs, which is conservative on costs. Not modeled: exchange default, auto-deleveraging, mark price differences, and yield on idle margin.
+
+Carry runs only through `research run` / `research holdout` with `--futures` and `--funding`, against datasets sealed by `research epoch`. Epoch 2 seals BTCUSDT perpetual candles and funding for the same development and holdout periods as the spot seal. Download them with `research fetch --market futures` and `--market funding`.
+
 ### Strict walk-forward evaluation
 
 The same strict contract can evaluate fixed parameters over consecutive chronological windows:

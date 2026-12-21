@@ -1,0 +1,49 @@
+{
+  "development": {
+    "count": 12792,
+    "end": "2026-01-01T00:00:00Z",
+    "sha256": "601dfc4015b1c5202731b8ee3ad6ba4235d5de6586bf5892d31f126f257a94ef",
+    "start": "2020-03-01T00:00:00Z"
+  },
+  "epoch": 2,
+  "funding": {
+    "development": {
+      "count": 6396,
+      "sha256": "760df9f636d77126be5cd9ad7940f29e7b7bb7de80258971b0b1c28de72c8350",
+      "start": "2020-03-01T00:00:00Z"
+    },
+    "holdout": {
+      "count": 1002,
+      "sha256": "971cd21c797560884f5fd9bff39e1f17b3215b11b269563845aec20498d74055",
+      "start": "2026-01-01T00:00:00Z"
+    }
+  },
+  "futures": {
+    "development": {
+      "count": 12792,
+      "end": "2026-01-01T00:00:00Z",
+      "sha256": "eb0a8aae80790bd1db61733fb064501599e9b4429318120d37b428c4c30c0864",
+      "start": "2020-03-01T00:00:00Z"
+    },
+    "holdout": {
+      "count": 2004,
+      "end": "2026-12-01T00:00:00Z",
+      "sha256": "9752bc775dec512538d6171b0edff16ffbac589cb5509bbe6342bc198c8b6cae",
+      "start": "2026-01-01T00:00:00Z"
+    }
+  },
+  "holdout": {
+    "count": 2004,
+    "end": "2026-12-01T00:00:00Z",
+    "max_reads_total": 5,
+    "sha256": "5b60dc2f86e04071896baf91e6ef19c428afa2a9762b3828526199dc15e5acc7",
+    "start": "2026-01-01T00:00:00Z"
+  },
+  "previous_manifest_sha256": "440efa78ab81c85133fd5872997127f554f394ea863bc44420ed9836ebe2c34a",
+  "restrictions": [
+    "Passing the holdout does not authorize paper or live trading: both legs sit on one exchange, and exchange counterparty risk and position limits need a separate owner decision."
+  ],
+  "schema_version": 1,
+  "symbol": "BTCUSDT",
+  "timeframe_seconds": 14400
+}
