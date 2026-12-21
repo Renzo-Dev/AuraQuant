@@ -55,7 +55,11 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 
 def load_config(path: Path) -> Config:
-    values = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_object)
+    return parse_config(path.read_text(encoding='utf-8'))
+
+
+def parse_config(text: str) -> Config:
+    values = json.loads(text, object_pairs_hook=_unique_object)
     if not isinstance(values, dict) or set(values) != set(Config.__dataclass_fields__):
         raise ValueError('config must contain exactly the documented keys')
     if not isinstance(values['symbol'], str) or not values['symbol'].strip():

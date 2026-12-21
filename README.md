@@ -101,6 +101,28 @@ The first `slow_window` candles are never traded. The remaining candles are spli
 
 Each fold reports two passive references, both bought once at the first test open with fee-inclusive cash, held, and marked without an exit fee. `benchmark` is fully invested. `capped_benchmark` invests only `max_position_fraction` of capital, matching the strategy's exposure cap; this is an upper bound on the strategy's exposure, not its realized time in market, so neither reference is fully risk matched. The summary gives equal-weighted mean, median and worst fold return, the count of positive folds and the counts of folds beating each reference. Report `schema_version` 2 added `capped_benchmark` and `beating_capped_benchmark_folds`. Parameters are not optimized and no data are sealed as a protected holdout, so this evaluation is not out-of-sample evidence of an edge. The data hash covers the full input CSV.
 
+## Hypothesis registry and sealed holdout
+
+`auraquant research` keeps an append-only record of every hypothesis and every attempt, and guards a holdout period that is evaluated once per hypothesis. Design: `docs/superpowers/specs/2026-12-21-experiment-registry-holdout-design.md`.
+
+```bash
+python -m auraquant research status                      # hypotheses, attempts, holdout budget
+python -m auraquant research hypothesis --file research/hypotheses/H-002.json
+python -m auraquant research run --id H-002 --config research/configs/x.json \
+  --data research/data/btcusdt-4h-2020-03-2025.csv
+python -m auraquant research freeze --id H-002 --config research/configs/x.json
+python -m auraquant research holdout --id H-002 --data ~/.local/share/auraquant/holdout/btcusdt-4h-2026-01-11.csv
+python -m auraquant research verify
+```
+
+- A hypothesis states its decision criterion before any run. The default requires beating the capped buy-and-hold in at least 4 of 5 folds, no fold worse than -3%, and a mean fold return strictly above the capped reference. A hypothesis may tighten these rules but never loosen them.
+- `run` accepts only the sealed development file (hash checked) and records each attempt, numbered within its family. Results that miss the criterion are recorded too.
+- `freeze` fixes a config that already has a development run. After that, `holdout` evaluates the frozen config once. The read is recorded before the report is written, and a budget limits reads per epoch. Verdicts are computed, not interpreted.
+- Every record carries its own SHA-256 and the previous record's, and the manifest is hashed into the epoch record. Edits are detectable but not prevented: a single local user can rewrite any file, so the committed git history is the anchor. Opening the holdout file by hand defeats the purpose and cannot be detected.
+- `research fetch` downloads public Binance candles as strict CSV and prints only the count and hash, so a holdout can be sealed without viewing it.
+
+Committed: `research/manifest.json`, `research/registry.jsonl`, hypotheses and configs. Not committed: `research/data/` and full reports in `research/runs/`, which are reproducible from the data and recorded hashes. Binance 4h history has gaps up to 2020-02-19, so the development period starts at 2020-03-01.
+
 ## Tests
 
 ```bash

@@ -1,0 +1,13 @@
+{
+  "symbol": "BTCUSDT",
+  "timeframe_seconds": 14400,
+  "initial_cash": "10000",
+  "fast_window": 20,
+  "slow_window": 50,
+  "fee_bps": "10",
+  "slippage_bps": "5",
+  "risk_fraction": "0.01",
+  "max_position_fraction": "0.20",
+  "stop_fraction": "0.05",
+  "quantity_step": "0.00001"
+}

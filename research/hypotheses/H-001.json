@@ -1,0 +1,7 @@
+{
+  "id": "H-001",
+  "family": "sma-crossover",
+  "statement": "Long-only SMA 20/50 crossover on BTCUSDT 4h with 1% stop-risk sizing beats buy-and-hold capped at the same 20% position.",
+  "rationale": "Baseline. Already seen on 2024-2025 (2026-12-21): beat capped hold in 2 of 5 folds. Registered to anchor the attempt count, not as a candidate.",
+  "criterion": {"of_folds": 5, "min_folds_beating_capped_benchmark": 4, "min_worst_fold_return": "-0.03", "mean_return_minus_capped_above": "0"}
+}

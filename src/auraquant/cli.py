@@ -68,6 +68,9 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--candles-output", type=Path, help="save the exact input candles as replayable CSV")
         if name == "walk-forward":
             command.add_argument("--folds", type=int, default=5, help="number of chronological test windows")
+    from . import registry
+
+    registry.add_parser(commands, _datetime_arg)
     return parser
 
 
@@ -76,6 +79,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(arguments)
     try:
+        if args.command == "research":
+            from . import registry
+
+            return registry.main(args)
         if getattr(args, "data", None) is not None or getattr(args, "config", None) is not None:
             from . import research
 

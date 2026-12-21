@@ -1,0 +1,19 @@
+{
+  "development": {
+    "count": 12792,
+    "end": "2026-01-01T00:00:00Z",
+    "sha256": "601dfc4015b1c5202731b8ee3ad6ba4235d5de6586bf5892d31f126f257a94ef",
+    "start": "2020-03-01T00:00:00Z"
+  },
+  "epoch": 1,
+  "holdout": {
+    "count": 2004,
+    "end": "2026-12-01T00:00:00Z",
+    "max_reads_total": 5,
+    "sha256": "5b60dc2f86e04071896baf91e6ef19c428afa2a9762b3828526199dc15e5acc7",
+    "start": "2026-01-01T00:00:00Z"
+  },
+  "schema_version": 1,
+  "symbol": "BTCUSDT",
+  "timeframe_seconds": 14400
+}
