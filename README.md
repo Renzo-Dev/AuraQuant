@@ -152,6 +152,10 @@ The plan (`research/shadow/plan.json`) fixes the start date and configs; the log
 
 `auraquant.risk.check` judges an order against the portfolio limits in `risk-limits.json`: net exposure 20% of equity, gross 100%, drawdown 10% (asks the caller to halt), daily loss 2%, data older than 15 minutes. Orders that only reduce risk are always allowed. Nothing calls it yet: there is no execution path, and recorded research results do not use it.
 
+## News and macro collection
+
+`python -m auraquant feeds` appends Fed and ECB press releases, CoinDesk headlines and six FRED series to `~/.local/share/auraquant/feeds/journal.jsonl`, each with the time it was first seen; revised values are appended, not overwritten. Rows marked `backfill` came with a source's first fetch and must not be treated as known at that time. Nothing analyses this data yet.
+
 ## Tests
 
 ```bash
