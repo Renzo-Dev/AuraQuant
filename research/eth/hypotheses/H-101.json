@@ -1,0 +1,13 @@
+{
+  "id": "H-101",
+  "family": "funding-carry",
+  "statement": "The H-006 always-on cash-and-carry, applied to ETHUSDT, beats a constant weight rebalanced daily and sized to the same max drawdown.",
+  "rationale": "Transfer test of the funding mechanism to a second asset. Parameters are copied unchanged from BTC, no ETH tuning. The 2026 holdout is not independent evidence: BTC results for the same calendar period (including the collapse of funding under H-006) were seen before registration.",
+  "criterion": {
+    "version": 3,
+    "of_folds": 5,
+    "min_folds_beating_rebalanced_benchmark": 4,
+    "min_worst_fold_return": "-0.03",
+    "mean_return_minus_rebalanced_above": "0"
+  }
+}

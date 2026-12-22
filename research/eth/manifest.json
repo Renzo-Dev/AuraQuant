@@ -1,0 +1,19 @@
+{
+  "development": {
+    "count": 12792,
+    "end": "2026-01-01T00:00:00Z",
+    "sha256": "adce44e9fac74fa009853319f6a4dd24672acc6e4455d4b9fb372a04496d42fa",
+    "start": "2020-03-01T00:00:00Z"
+  },
+  "epoch": 1,
+  "holdout": {
+    "count": 2004,
+    "end": "2026-12-01T00:00:00Z",
+    "max_reads_total": 5,
+    "sha256": "965ec04bd3b90af7dbdd87c84bd85ba3df7ddb3aba6e6765eb54565ce9d3798d",
+    "start": "2026-01-01T00:00:00Z"
+  },
+  "schema_version": 1,
+  "symbol": "ETHUSDT",
+  "timeframe_seconds": 14400
+}
