@@ -9,6 +9,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .dashboard import render
 from .feeds import SOURCES
 
 FEED_LIMIT = timedelta(hours=6)    # collected hourly
@@ -73,7 +74,11 @@ def add_parser(commands) -> None:
 
 
 def main(args) -> int:
-    found = check(DATA / 'feeds/health.json', [Path('research/shadow'), Path('research/shadow-trend')],
-                  [s['name'] for s in SOURCES], DATA / 'alert.json', popup, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    shadows = [Path('research/shadow'), Path('research/shadow-trend')]
+    found = check(DATA / 'feeds/health.json', shadows, [s['name'] for s in SOURCES], DATA / 'alert.json', popup, now)
+    page = render(DATA / 'feeds/journal.jsonl', shadows, [Path('research'), Path('research/eth')], found, now)
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / 'dashboard.html').write_text(page, encoding='utf-8')
     sys.stdout.write('\n'.join(found or ['ok']) + '\n')
     return 0
