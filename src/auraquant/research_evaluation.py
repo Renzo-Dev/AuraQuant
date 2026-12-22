@@ -56,7 +56,11 @@ def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: 
 
     from .carry import CarryConfig, warmup as carry_warmup
 
-    if isinstance(config, VolTargetConfig):
+    from .tsmom import MomentumConfig, warmup as momentum_warmup
+
+    if isinstance(config, MomentumConfig):
+        warmup = momentum_warmup(config)
+    elif isinstance(config, VolTargetConfig):
         warmup = vol_warmup(config)
     elif isinstance(config, CarryConfig):
         warmup = carry_warmup(config)

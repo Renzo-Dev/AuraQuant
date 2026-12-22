@@ -1,0 +1,14 @@
+{
+  "strategy": "tsmom",
+  "symbol": "BTCUSDT",
+  "timeframe_seconds": 14400,
+  "initial_cash": "10000",
+  "fee_bps": "5",
+  "slippage_bps": "5",
+  "quantity_step": "0.00001",
+  "max_position_fraction": "0.20",
+  "lookback": 168,
+  "vol_window": 180,
+  "target_volatility": "0.10",
+  "rebalance_band": "0.20"
+}

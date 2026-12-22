@@ -1,0 +1,13 @@
+{
+  "id": "H-010",
+  "family": "time-series-momentum",
+  "statement": "On the BTCUSDT perpetual, long after a positive and short after a negative 28-day return, sized to 10% annualized volatility with a 20% cap, rebalanced daily with a 20% band, beats a constant long weight rebalanced daily and sized to the same max drawdown.",
+  "rationale": "Mechanism: trend persistence in crypto over one to four weeks, with the short side earning in falling markets. Lookback 28 days and the sizing of H-004 are fixed before any run; no other values will be tried under this id. Chosen knowing the broad 2020-2025 price history. The 2026 holdout was already viewed and will not be used; only forward data can confirm a development pass.",
+  "criterion": {
+    "version": 3,
+    "of_folds": 5,
+    "min_folds_beating_rebalanced_benchmark": 4,
+    "min_worst_fold_return": "-0.03",
+    "mean_return_minus_rebalanced_above": "0"
+  }
+}

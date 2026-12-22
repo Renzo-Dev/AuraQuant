@@ -280,9 +280,10 @@ class Registry:
         """Load and verify the sealed inputs a config needs; carry joins three datasets."""
         from .carry import CarryConfig, build_bars
         from .futures_data import load_funding_csv
+        from .tsmom import MomentumConfig
 
         candles, digest = self._load(spot, manifest, part)
-        if not isinstance(cfg, CarryConfig):
+        if not isinstance(cfg, (CarryConfig, MomentumConfig)):  # both trade the perpetual
             if futures is not None or funding is not None or mark is not None:
                 raise RegistryError('--futures, --funding and --mark apply only to carry configs')
             return candles, digest

@@ -15,6 +15,10 @@ def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) 
 
     if isinstance(config, CarryConfig):
         return simulate_carry(candles, config, digest, history=history)
+    from .tsmom import MomentumConfig, simulate_momentum
+
+    if isinstance(config, MomentumConfig):
+        return simulate_momentum(candles, config, digest, history=history)
     if not candles:
         raise ValueError('at least one candle required')
     zero = Decimal(0)

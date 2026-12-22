@@ -76,6 +76,10 @@ def parse_config(text: str) -> Config:
             from .carry import parse_carry
 
             return parse_carry(values, _decimal)
+        if values['strategy'] == 'tsmom':
+            from .tsmom import parse_momentum
+
+            return parse_momentum(values, _decimal)
         from .vol_target import parse_vol_target
 
         return parse_vol_target(values, _decimal)
