@@ -15,7 +15,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 MAX_BYTES = 5_000_000
@@ -72,8 +72,9 @@ def parse_fred(content: bytes) -> list[dict]:
 
 
 def fetch_url(url: str) -> bytes:
-    # The library's own User-Agent: FRED resets connections that send an unknown one.
-    with urlopen(url, timeout=30) as response:
+    # FRED resets connections from an unknown client name; the Fed refuses the library's default.
+    headers = {} if url.startswith(_FRED) else {'User-Agent': 'auraquant-research'}
+    with urlopen(Request(url, headers=headers), timeout=30) as response:
         content = response.read(MAX_BYTES + 1)
     if len(content) > MAX_BYTES:
         raise ValueError('response too large')
