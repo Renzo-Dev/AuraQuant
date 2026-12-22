@@ -71,6 +71,9 @@ def _parser() -> argparse.ArgumentParser:
     from . import registry
 
     registry.add_parser(commands, _datetime_arg)
+    from . import forward
+
+    forward.add_parser(commands)
     return parser
 
 
@@ -83,6 +86,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from . import registry
 
             return registry.main(args)
+        if args.command == "forward":
+            from . import forward
+
+            return forward.main(args)
         if getattr(args, "data", None) is not None or getattr(args, "config", None) is not None:
             from . import research
 

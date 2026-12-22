@@ -1,0 +1,65 @@
+{
+  "configs": {
+    "BTCUSDT/carry-always": {
+      "funding_threshold": "0",
+      "funding_window": 0,
+      "futures_fee_bps": "5",
+      "initial_cash": "10000",
+      "maintenance_margin_rate": "0.004",
+      "margin_fraction": "0.5",
+      "quantity_step": "0.00001",
+      "rebalance_band": "0.5",
+      "slippage_bps": "5",
+      "spot_fee_bps": "10",
+      "strategy": "carry",
+      "symbol": "BTCUSDT",
+      "timeframe_seconds": 14400
+    },
+    "BTCUSDT/carry-filter-9": {
+      "funding_threshold": "0.0000556",
+      "funding_window": 9,
+      "futures_fee_bps": "5",
+      "initial_cash": "10000",
+      "maintenance_margin_rate": "0.004",
+      "margin_fraction": "0.5",
+      "quantity_step": "0.00001",
+      "rebalance_band": "0.5",
+      "slippage_bps": "5",
+      "spot_fee_bps": "10",
+      "strategy": "carry",
+      "symbol": "BTCUSDT",
+      "timeframe_seconds": 14400
+    },
+    "ETHUSDT/carry-always": {
+      "funding_threshold": "0",
+      "funding_window": 0,
+      "futures_fee_bps": "5",
+      "initial_cash": "10000",
+      "maintenance_margin_rate": "0.004",
+      "margin_fraction": "0.5",
+      "quantity_step": "0.00001",
+      "rebalance_band": "0.5",
+      "slippage_bps": "5",
+      "spot_fee_bps": "10",
+      "strategy": "carry",
+      "symbol": "ETHUSDT",
+      "timeframe_seconds": 14400
+    },
+    "ETHUSDT/carry-filter-9": {
+      "funding_threshold": "0.0000556",
+      "funding_window": 9,
+      "futures_fee_bps": "5",
+      "initial_cash": "10000",
+      "maintenance_margin_rate": "0.004",
+      "margin_fraction": "0.5",
+      "quantity_step": "0.00001",
+      "rebalance_band": "0.5",
+      "slippage_bps": "5",
+      "spot_fee_bps": "10",
+      "strategy": "carry",
+      "symbol": "ETHUSDT",
+      "timeframe_seconds": 14400
+    }
+  },
+  "start": "2026-12-22T00:00:00Z"
+}

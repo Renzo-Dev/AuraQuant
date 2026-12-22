@@ -122,7 +122,7 @@ def _floor(value: Decimal, step: Decimal) -> Decimal:
     return (value / step).to_integral_value(rounding=ROUND_FLOOR) * step
 
 
-def simulate_carry(bars: list[CarryBar], cfg: CarryConfig, digest: str, *, history=()) -> dict:
+def simulate_carry(bars: list[CarryBar], cfg: CarryConfig, digest: str, *, history=(), decisions=None) -> dict:
     from .research import CONTEXT, config_to_dict
 
     if not bars:
@@ -227,6 +227,10 @@ def simulate_carry(bars: list[CarryBar], cfg: CarryConfig, digest: str, *, histo
                     ratio = (state['margin'] + unrealized) / (state['short'] * bar.fut_close)
                     if not target_ratio * (1 - cfg.rebalance_band) <= ratio <= target_ratio * (1 + cfg.rebalance_band):
                         pending = 'REBALANCE'
+            if decisions is not None:
+                closed = bar.open_time + timedelta(seconds=cfg.timeframe_seconds)
+                if pending or int(closed.timestamp()) % 86400 == 0:
+                    decisions.append((closed, pending or ('HOLD' if state['short'] else 'STAY_OUT')))
         last = bars[-1]
         equity = (state['cash'] + state['spot'] * last.close + state['margin']
                   + state['short'] * (state['entry'] - last.fut_close))

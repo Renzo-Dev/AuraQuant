@@ -137,6 +137,17 @@ python -m auraquant research verify
 
 Committed: `research/manifest.json`, `research/registry.jsonl`, hypotheses and configs. Not committed: `research/data/` and full reports in `research/runs/`, which are reproducible from the data and recorded hashes. Binance 4h history has gaps up to 2020-02-19, so the development period starts at 2020-03-01.
 
+## Shadow mode
+
+`auraquant forward` records what frozen carry configs would do on new data. It uses public endpoints only and never places orders.
+
+```bash
+python -m auraquant forward tick    # record newly completed 4h bars
+python -m auraquant forward status
+```
+
+The plan (`research/shadow/plan.json`) fixes the start date and configs; the log is hash-chained to it. Decisions recorded more than one bar after their time are flagged `late`. None of the tracked configs passed a holdout: this collects unseen data, it is not a trading signal. To run it unattended, schedule `tick` a few minutes after each 4h close (UTC 00:05, 04:05, …).
+
 ## Tests
 
 ```bash
