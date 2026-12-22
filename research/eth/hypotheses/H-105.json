@@ -1,0 +1,13 @@
+{
+  "id": "H-105",
+  "family": "funding-carry",
+  "statement": "The H-007 funding-filtered carry (mean of last 9 payments above 0.0000556), applied to ETHUSDT, beats the same rebalanced benchmark.",
+  "rationale": "The filter closes the position when funding does not cover round-trip costs. Parameters are copied unchanged from BTC, no ETH tuning. The 2026 holdout is not independent evidence: BTC results for the same calendar period (including the collapse of funding under H-006) were seen before registration. Re-registration of H-102 after a simulator fix: liquidation and funding now use the Binance mark price. The fix was made AFTER seeing ETH results distorted by a 2020-03-13 trade-price wick, so it is not blind. Parameters are unchanged. The 2026 holdout is not independent evidence: BTC 2026 results were already seen under H-006.",
+  "criterion": {
+    "version": 3,
+    "of_folds": 5,
+    "min_folds_beating_rebalanced_benchmark": 4,
+    "min_worst_fold_return": "-0.03",
+    "mean_return_minus_rebalanced_above": "0"
+  }
+}

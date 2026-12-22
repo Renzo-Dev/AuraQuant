@@ -1,0 +1,13 @@
+{
+  "id": "H-009",
+  "family": "funding-carry",
+  "statement": "H-006 with one change: hold the carry only while the mean of the last 9 funding payments (3 days) exceeds 0.0000556 per payment, otherwise close both legs and stay in cash. Beats a constant weight rebalanced daily and sized to the same max drawdown.",
+  "rationale": "Avoid paying funding in negative regimes. The threshold is derived from costs, not fitted: a round trip costs about 50 bps of notional (spot 2 x 15, futures 2 x 10), recovered over 30 days (90 payments) at 0.0000556 per payment. Window of 3 days chosen before any run; no other window or threshold will be tried under this id. Re-registration of H-007 after a simulator fix: liquidation and funding now use the Binance mark price. The fix was made AFTER seeing ETH results distorted by a 2020-03-13 trade-price wick, so it is not blind. Parameters are unchanged. The 2026 holdout is not independent evidence: BTC 2026 results were already seen under H-006.",
+  "criterion": {
+    "version": 3,
+    "of_folds": 5,
+    "min_folds_beating_rebalanced_benchmark": 4,
+    "min_worst_fold_return": "-0.03",
+    "mean_return_minus_rebalanced_above": "0"
+  }
+}
