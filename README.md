@@ -139,7 +139,7 @@ Committed: `research/manifest.json`, `research/registry.jsonl`, hypotheses and c
 
 ## Shadow mode
 
-`auraquant forward` records what frozen carry configs would do on new data. It uses public endpoints only and never places orders.
+`auraquant forward` records what frozen carry configs would do on new data (carry and momentum; `--root research/shadow-trend` holds the momentum plan). The go/no-go rule, fixed before any forward result, is in `research/REVIEW_RULES.md`. It uses public endpoints only and never places orders.
 
 ```bash
 python -m auraquant forward tick    # record newly completed 4h bars

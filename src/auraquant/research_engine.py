@@ -6,7 +6,7 @@ from .domain import Candle
 from .research import Config, config_to_dict
 
 
-def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) -> dict:
+def simulate(candles: list[Candle], config: Config, digest: str, *, history=(), decisions=None) -> dict:
     from .vol_target import VolTargetConfig, simulate_vol_target
 
     if isinstance(config, VolTargetConfig):
@@ -14,11 +14,11 @@ def simulate(candles: list[Candle], config: Config, digest: str, *, history=()) 
     from .carry import CarryConfig, simulate_carry
 
     if isinstance(config, CarryConfig):
-        return simulate_carry(candles, config, digest, history=history)
+        return simulate_carry(candles, config, digest, history=history, decisions=decisions)
     from .tsmom import MomentumConfig, simulate_momentum
 
     if isinstance(config, MomentumConfig):
-        return simulate_momentum(candles, config, digest, history=history)
+        return simulate_momentum(candles, config, digest, history=history, decisions=decisions)
     if not candles:
         raise ValueError('at least one candle required')
     zero = Decimal(0)

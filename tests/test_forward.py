@@ -66,3 +66,18 @@ def test_tick_before_first_bar_and_failed_symbol(tmp_path):
 
     with pytest.raises(RegistryError, match='timed out'):
         forward.tick(root, now=START + 2 * DAY, load=broken)
+
+
+def test_momentum_configs_can_be_shadowed(tmp_path):
+    root = tmp_path / 'shadow'
+    path = tmp_path / 'm.json'
+    path.write_text(json.dumps(dict(
+        strategy='tsmom', symbol='S', timeframe_seconds=14400, initial_cash='1000', fee_bps='0', slippage_bps='0',
+        quantity_step='0.001', max_position_fraction='0.2', lookback=6, vol_window=6, target_volatility='1000',
+        rebalance_band='0.2')))
+    prices = [100 + i for i in range(30)]
+    data = bars(30, spot=prices, fut=prices, rate='0')
+    forward.init(root, [path], start=START + 2 * DAY)
+    record, = forward.tick(root, now=START + 3 * DAY, load=loader(data))
+    assert [d['action'] for d in record['decisions']] == ['LONG']
+    assert 'S/m' in forward.status(root)

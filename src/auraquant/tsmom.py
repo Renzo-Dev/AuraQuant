@@ -8,6 +8,7 @@ shorts. Liquidation is not modeled: the weight cap is at most 0.5, and equity <=
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal, ROUND_FLOOR, localcontext
 
 from .carry import CarryBar
@@ -60,7 +61,7 @@ def warmup(cfg: MomentumConfig) -> int:
     return max(cfg.lookback, cfg.vol_window) + 1
 
 
-def simulate_momentum(bars: list[CarryBar], cfg: MomentumConfig, digest: str, *, history=()) -> dict:
+def simulate_momentum(bars: list[CarryBar], cfg: MomentumConfig, digest: str, *, history=(), decisions=None) -> dict:
     from .research import CONTEXT, config_to_dict
 
     if not bars or not isinstance(bars[0], CarryBar):
@@ -109,6 +110,9 @@ def simulate_momentum(bars: list[CarryBar], cfg: MomentumConfig, digest: str, *,
                                        cfg.target_volatility, cfg.max_position_fraction)
                 move = closes[-1] - closes[-1 - cfg.lookback]
                 pending = weight if move > 0 else -weight if move < 0 else zero
+                if decisions is not None:
+                    action = 'LONG' if pending > 0 else 'SHORT' if pending < 0 else 'FLAT'
+                    decisions.append((bar.open_time + timedelta(seconds=cfg.timeframe_seconds), action))
         return dict(schema_version=1, package_version='0.1.0', strategy='tsmom', symbol=cfg.symbol,
                     timeframe_seconds=cfg.timeframe_seconds, config=config_to_dict(cfg), data_sha256=digest,
                     start=bars[0].open_time.isoformat(), end=bars[-1].open_time.isoformat(), fills=fills,

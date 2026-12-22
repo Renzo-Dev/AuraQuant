@@ -1,4 +1,4 @@
-"""Shadow mode: record what frozen carry configs decide on new data. No orders, no keys.
+"""Shadow mode: record what frozen perpetual configs decide on new data. No orders, no keys.
 
 Each tick downloads public data since the plan start, replays the simulator and appends one
 hash-chained record per config. A decision recorded more than one bar after its time is flagged
@@ -13,11 +13,12 @@ from datetime import datetime, timedelta, timezone
 from decimal import localcontext
 from pathlib import Path
 
-from .carry import FUNDING_SECONDS, build_bars, simulate_carry
+from .carry import FUNDING_SECONDS, build_bars
 from .registry import GENESIS, RegistryError, _canonical, _iso, _publish, _sha
 from .research import CONTEXT, config_to_dict, parse_config
+from .research_engine import simulate
 
-WARMUP = timedelta(days=30)
+WARMUP = timedelta(days=45)  # longest signal window is 30 days
 
 
 def _time(text: str) -> datetime:
@@ -37,8 +38,8 @@ def init(root: Path, config_paths: list[Path], *, start: datetime) -> None:
     configs = {}
     for path in config_paths:
         cfg = parse_config(path.read_text(encoding='utf-8'))
-        if getattr(cfg, 'strategy', None) != 'carry':
-            raise RegistryError('shadow mode supports carry configs only')
+        if getattr(cfg, 'strategy', None) not in ('carry', 'tsmom'):
+            raise RegistryError('shadow mode supports carry and tsmom configs only')
         configs[f'{cfg.symbol}/{path.stem}'] = config_to_dict(cfg)
     if not configs:
         raise RegistryError('at least one config is required')
@@ -97,8 +98,8 @@ def tick(root: Path, *, now: datetime | None = None, load=load_market) -> list[d
             split = sum(b.open_time < start for b in bars)
             decisions = []
             with localcontext(CONTEXT):
-                report = simulate_carry(bars[split:], cfg, _sha(repr(bars).encode()), history=bars[:split],
-                                        decisions=decisions)
+                report = simulate(bars[split:], cfg, _sha(repr(bars).encode()), history=bars[:split],
+                                  decisions=decisions)
         except (OSError, ValueError) as exc:
             errors.append(f'{name}: {exc}')
             continue
@@ -107,7 +108,8 @@ def tick(root: Path, *, now: datetime | None = None, load=load_market) -> list[d
             decisions=[dict(time=_iso(t), action=a, late=now - t > step) for t, a in decisions if t > last],
             data_sha256=report['data_sha256'],
             **{k: report[k] for k in ('final_equity', 'total_return', 'max_drawdown', 'quantity',
-                                      'short_quantity', 'funding_income', 'fees', 'liquidations', 'trade_count')})
+                                      'short_quantity', 'funding_income', 'fees', 'liquidations', 'trade_count')
+               if k in report})
         record = dict(body, sha256=_sha(_canonical(body)))
         root.mkdir(parents=True, exist_ok=True)
         with (root / 'log.jsonl').open('ab') as stream:

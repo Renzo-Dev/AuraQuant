@@ -1,0 +1,33 @@
+{
+  "configs": {
+    "BTCUSDT/tsmom-28d": {
+      "fee_bps": "5",
+      "initial_cash": "10000",
+      "lookback": 168,
+      "max_position_fraction": "0.20",
+      "quantity_step": "0.00001",
+      "rebalance_band": "0.20",
+      "slippage_bps": "5",
+      "strategy": "tsmom",
+      "symbol": "BTCUSDT",
+      "target_volatility": "0.10",
+      "timeframe_seconds": 14400,
+      "vol_window": 180
+    },
+    "ETHUSDT/tsmom-28d": {
+      "fee_bps": "5",
+      "initial_cash": "10000",
+      "lookback": 168,
+      "max_position_fraction": "0.20",
+      "quantity_step": "0.00001",
+      "rebalance_band": "0.20",
+      "slippage_bps": "5",
+      "strategy": "tsmom",
+      "symbol": "ETHUSDT",
+      "target_volatility": "0.10",
+      "timeframe_seconds": 14400,
+      "vol_window": 180
+    }
+  },
+  "start": "2026-12-22T00:00:00Z"
+}
