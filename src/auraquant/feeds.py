@@ -24,6 +24,8 @@ SOURCES = [
     dict(name='fed-press', kind='rss', url='https://www.federalreserve.gov/feeds/press_all.xml'),
     dict(name='ecb-press', kind='rss', url='https://www.ecb.europa.eu/rss/press.html'),
     dict(name='coindesk', kind='rss', url='https://www.coindesk.com/arc/outboundfeeds/rss/'),
+    dict(name='whitehouse', kind='rss', url='https://www.whitehouse.gov/news/feed/'),
+    dict(name='bbc-world', kind='rss', url='https://feeds.bbci.co.uk/news/world/rss.xml'),
     # policy rate, CPI, unemployment, 2y and 10y yields, broad dollar index
     *(dict(name=s, kind='fred', url=_FRED + s) for s in ('DFF', 'CPIAUCSL', 'UNRATE', 'DGS2', 'DGS10', 'DTWEXBGS')),
 ]

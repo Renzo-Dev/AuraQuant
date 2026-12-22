@@ -154,7 +154,7 @@ The plan (`research/shadow/plan.json`) fixes the start date and configs; the log
 
 ## News and macro collection
 
-`python -m auraquant feeds` appends Fed and ECB press releases, CoinDesk headlines and six FRED series to `~/.local/share/auraquant/feeds/journal.jsonl`, each with the time it was first seen; revised values are appended, not overwritten. Rows marked `backfill` came with a source's first fetch and must not be treated as known at that time. Nothing analyses this data yet.
+`python -m auraquant feeds` appends Fed and ECB press releases, White House releases, BBC world news, CoinDesk headlines and six FRED series to `~/.local/share/auraquant/feeds/journal.jsonl`, each with the time it was first seen; revised values are appended, not overwritten. Rows marked `backfill` came with a source's first fetch and must not be treated as known at that time. Nothing analyses this data yet.
 
 ## Tests
 
