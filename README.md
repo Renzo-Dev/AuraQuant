@@ -156,6 +156,8 @@ The plan (`research/shadow/plan.json`) fixes the start date and configs; the log
 
 `python -m auraquant feeds` appends Fed and ECB press releases, White House releases, BBC world news, CoinDesk headlines and six FRED series to `~/.local/share/auraquant/feeds/journal.jsonl`, each with the time it was first seen; revised values are appended, not overwritten. Rows marked `backfill` came with a source's first fetch and must not be treated as known at that time. Nothing analyses this data yet.
 
+`python -m auraquant watch` shows a Windows popup when a source has not been fetched for 6 hours or a shadow journal has no record for 9 hours, at most once a day per problem. It cannot report that the machine or cron itself is off.
+
 ## Tests
 
 ```bash

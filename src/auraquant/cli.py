@@ -77,6 +77,9 @@ def _parser() -> argparse.ArgumentParser:
     from . import feeds
 
     feeds.add_parser(commands)
+    from . import watch
+
+    watch.add_parser(commands)
     return parser
 
 
@@ -89,6 +92,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from . import registry
 
             return registry.main(args)
+        if args.command == "watch":
+            from . import watch
+
+            return watch.main(args)
         if args.command == "feeds":
             from . import feeds
 

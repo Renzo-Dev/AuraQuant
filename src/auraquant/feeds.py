@@ -95,6 +95,8 @@ def collect(sources: list[dict], journal: Path, fetch=fetch_url) -> tuple[int, l
         known.add(row['source'])
     added, errors = 0, []
     journal.parent.mkdir(parents=True, exist_ok=True)
+    health = journal.with_name('health.json')  # last successful fetch per source
+    succeeded = json.loads(health.read_text()) if health.exists() else {}
     for source in sources:
         name = source['name']
         try:
@@ -113,6 +115,8 @@ def collect(sources: list[dict], journal: Path, fetch=fetch_url) -> tuple[int, l
         with journal.open('a', encoding='utf-8') as stream:
             stream.writelines(json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n' for row in fresh)
         added += len(fresh)
+        succeeded[name] = seen
+    health.write_text(json.dumps(succeeded, sort_keys=True))
     return added, errors
 
 
