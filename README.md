@@ -148,6 +148,10 @@ python -m auraquant forward status
 
 The plan (`research/shadow/plan.json`) fixes the start date and configs; the log is hash-chained to it. Decisions recorded more than one bar after their time are flagged `late`. None of the tracked configs passed a holdout: this collects unseen data, it is not a trading signal. To run it unattended, schedule `tick` a few minutes after each 4h close (UTC 00:05, 04:05, …).
 
+## Risk gate
+
+`auraquant.risk.check` judges an order against the portfolio limits in `risk-limits.json`: net exposure 20% of equity, gross 100%, drawdown 10% (asks the caller to halt), daily loss 2%, data older than 15 minutes. Orders that only reduce risk are always allowed. Nothing calls it yet: there is no execution path, and recorded research results do not use it.
+
 ## Tests
 
 ```bash
