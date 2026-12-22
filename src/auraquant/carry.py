@@ -3,7 +3,8 @@
 Order of events in each bar:
 1. at the open, funding is settled on the short held into that moment (positive rate: short receives);
 2. orders decided at an earlier close execute at the open, each leg at its own price;
-3. the short is liquidated if the perpetual's high reaches the liquidation price; the whole
+3. the short is liquidated if the mark price high (trade price high in epochs without mark data)
+   reaches the liquidation price; the whole
    remaining margin is lost (conservative), and the unhedged spot is sold at the next open;
 4. equity is marked at the close;
 5. at the last close of each UTC day the next action is decided.
@@ -38,6 +39,8 @@ class CarryBar:
     fut_low: Decimal
     fut_close: Decimal
     funding: Decimal | None  # rate settled at open_time, if a payment falls there
+    mark_open: Decimal | None = None  # Binance mark price; None in epochs that sealed none
+    mark_high: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -96,10 +99,12 @@ def warmup(cfg: CarryConfig) -> int:
     return max(1, cfg.funding_window * FUNDING_SECONDS // cfg.timeframe_seconds + 1)
 
 
-def build_bars(spot: list[Candle], futures: list[Candle], funding, timeframe_seconds: int) -> list[CarryBar]:
+def build_bars(spot: list[Candle], futures: list[Candle], funding, timeframe_seconds: int, *, mark=None) -> list[CarryBar]:
     """Join legs bar by bar; every 8h boundary inside the range must carry exactly one payment."""
     if len(spot) != len(futures) or any(s.open_time != f.open_time for s, f in zip(spot, futures)):
         raise ValueError('spot and futures candles must align bar by bar')
+    if mark is not None and [m.open_time for m in mark] != [s.open_time for s in spot]:
+        raise ValueError('mark price candles must align with spot bar by bar')
     rates = dict(funding)
     if len(rates) != len(funding):
         raise ValueError('duplicate funding timestamps')
@@ -109,7 +114,8 @@ def build_bars(spot: list[Candle], futures: list[Candle], funding, timeframe_sec
     if inside != boundaries:
         raise ValueError('funding payments must match every 8h bar open in the range')
     return [CarryBar(s.open_time, s.open, s.high, s.low, s.close, s.volume, f.open, f.high, f.low, f.close,
-                     rates.get(s.open_time)) for s, f in zip(spot, futures)]
+                     rates.get(s.open_time), None if m is None else m.open, None if m is None else m.high)
+            for s, f, m in zip(spot, futures, mark or [None] * len(spot))]
 
 
 def _floor(value: Decimal, step: Decimal) -> Decimal:
@@ -174,7 +180,8 @@ def simulate_carry(bars: list[CarryBar], cfg: CarryConfig, digest: str, *, histo
         for bar in bars:
             if bar.funding is not None:
                 if state['short']:
-                    payment = state['short'] * bar.fut_open * bar.funding
+                    reference = bar.fut_open if bar.mark_open is None else bar.mark_open
+                    payment = state['short'] * reference * bar.funding
                     state['margin'] += payment
                     totals['funding'] += payment
                 rates.append(bar.funding)
@@ -188,8 +195,10 @@ def simulate_carry(bars: list[CarryBar], cfg: CarryConfig, digest: str, *, histo
                 counts['rebalances'] += 1
             if state['short']:
                 liquidation = (state['margin'] + state['short'] * state['entry']) / (state['short'] * (1 + mmr))
-                if bar.fut_high >= liquidation:
-                    price = max(bar.fut_open, liquidation)
+                # Binance liquidates on the mark price; trade prices are the fallback without it.
+                high = bar.fut_high if bar.mark_high is None else bar.mark_high
+                if high >= liquidation:
+                    price = max(bar.fut_open if bar.mark_open is None else bar.mark_open, liquidation)
                     fill('BUY', 'futures', bar, price, state['short'], zero, 'LIQUIDATION')
                     state.update(short=zero, entry=zero, margin=zero)
                     counts['liquidations'] += 1

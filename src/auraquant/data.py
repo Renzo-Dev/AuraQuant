@@ -275,10 +275,11 @@ def load_binance_klines_range(
 ) -> list[Candle]:
     """Load Binance candles with open times in the UTC half-open range [start, end).
 
-    market="futures" reads USDT-M perpetual candles from fapi.binance.com (no mirror exists).
+    market="futures" reads USDT-M perpetual candles from fapi.binance.com (no mirror exists);
+    market="mark" reads the mark price of the same contract (its volume is always zero).
     """
-    if market not in {"spot", "futures"}:
-        raise ValueError("market must be spot or futures")
+    if market not in {"spot", "futures", "mark"}:
+        raise ValueError("market must be spot, futures or mark")
     hosts = _BINANCE_FALLBACK_HOSTS if market == "spot" else ("fapi.binance.com",)
     if start_time.tzinfo is None or start_time.utcoffset() is None:
         raise ValueError("start_time must be timezone-aware")
@@ -310,8 +311,9 @@ def load_binance_klines_range(
             start_time_ms=cursor_ms,
             end_time_ms=end_ms - 1,
         )
-        if market == "futures":
-            url = url.replace("/api/v3/klines", "/fapi/v1/klines", 1)
+        if market != "spot":
+            path = "/fapi/v1/klines" if market == "futures" else "/fapi/v1/markPriceKlines"
+            url = url.replace("/api/v3/klines", path, 1)
         payload = _fetch_json(url, timeout, hosts)
         if not isinstance(payload, list):
             raise ValueError("Binance klines response must be a list")

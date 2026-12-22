@@ -275,31 +275,41 @@ class Registry:
             raise RegistryError(f'data falls outside the {part} period')
         return candles, digest
 
-    def _market(self, spot: Path, futures: Path | None, funding: Path | None, cfg, manifest: dict, part: str):
+    def _market(self, spot: Path, futures: Path | None, funding: Path | None, cfg, manifest: dict, part: str,
+                mark: Path | None = None):
         """Load and verify the sealed inputs a config needs; carry joins three datasets."""
         from .carry import CarryConfig, build_bars
         from .futures_data import load_funding_csv
 
         candles, digest = self._load(spot, manifest, part)
         if not isinstance(cfg, CarryConfig):
-            if futures is not None or funding is not None:
-                raise RegistryError('--futures and --funding apply only to carry configs')
+            if futures is not None or funding is not None or mark is not None:
+                raise RegistryError('--futures, --funding and --mark apply only to carry configs')
             return candles, digest
         if futures is None or funding is None:
             raise RegistryError('carry configs need --futures and --funding data')
         if 'futures' not in manifest:
             raise RegistryError('this epoch seals no futures or funding data; run `research epoch`')
+        if ('mark' in manifest) != (mark is not None):
+            raise RegistryError('this epoch seals mark prices; pass --mark' if 'mark' in manifest
+                                else 'this epoch seals no mark prices; --mark does not apply')
         perp, perp_hash = load_candles(futures, manifest['timeframe_seconds'])
         if perp_hash != manifest['futures'][part]['sha256']:
             raise RegistryError(f'futures data does not match the sealed {part} dataset')
         events, funding_hash = load_funding_csv(funding)
         if funding_hash != manifest['funding'][part]['sha256']:
             raise RegistryError(f'funding data does not match the sealed {part} dataset')
+        hashes = dict(spot=digest, futures=perp_hash, funding=funding_hash)
+        marks = None
+        if mark is not None:
+            marks, hashes['mark'] = load_candles(mark, manifest['timeframe_seconds'])
+            if hashes['mark'] != manifest['mark'][part]['sha256']:
+                raise RegistryError(f'mark data does not match the sealed {part} dataset')
         try:
-            bars = build_bars(candles, perp, events, manifest['timeframe_seconds'])
+            bars = build_bars(candles, perp, events, manifest['timeframe_seconds'], mark=marks)
         except ValueError as exc:
             raise RegistryError(str(exc)) from exc
-        joined = _sha(_canonical(dict(spot=digest, futures=perp_hash, funding=funding_hash)))
+        joined = _sha(_canonical(hashes))
         return bars, joined
 
     def _config(self, path: Path, manifest: dict) -> Config:
@@ -344,8 +354,9 @@ class Registry:
         return self._append([], 'epoch', epoch=1, manifest_sha256=_sha(content))
 
     def new_epoch(self, *, futures_development: Path, futures_holdout: Path, funding_development: Path,
-                  funding_holdout: Path, restrictions: list[str] = (), max_reads_total: int = 5) -> dict:
-        """Seal futures and funding next to the existing spot seal; same periods, fresh read budget."""
+                  funding_holdout: Path, mark_development: Path | None = None, mark_holdout: Path | None = None,
+                  restrictions: list[str] = (), max_reads_total: int = 5) -> dict:
+        """Seal futures, funding and optionally mark prices next to the spot seal; same periods, new budget."""
         from .futures_data import FUNDING_INTERVAL, load_funding_csv
 
         records, manifest = self._state()
@@ -353,14 +364,21 @@ class Registry:
             raise RegistryError('max_reads_total must be a positive integer')
         tf = manifest['timeframe_seconds']
         sealed = {}
-        for part, path in (('development', futures_development), ('holdout', futures_holdout)):
+        if (mark_development is None) != (mark_holdout is None):
+            raise RegistryError('mark prices need both development and holdout files')
+        if mark_development is None and 'mark' in manifest:
+            raise RegistryError('the previous epoch sealed mark prices; a new epoch cannot drop them')
+        legs = [('futures', 'development', futures_development), ('futures', 'holdout', futures_holdout)]
+        if mark_development is not None:
+            legs += [('mark', 'development', mark_development), ('mark', 'holdout', mark_holdout)]
+        for leg, part, path in legs:
             perp, digest = load_candles(path, tf)
             start = _iso(perp[0].open_time)
             end = _iso(perp[-1].open_time + timedelta(seconds=tf))
             spot = manifest[part]
             if (start, end, len(perp)) != (spot['start'], spot['end'], spot['count']):
-                raise RegistryError(f'futures {part} must cover exactly the spot {part} candles')
-            sealed.setdefault('futures', {})[part] = dict(sha256=digest, start=start, end=end, count=len(perp))
+                raise RegistryError(f'{leg} {part} must cover exactly the spot {part} candles')
+            sealed.setdefault(leg, {})[part] = dict(sha256=digest, start=start, end=end, count=len(perp))
         for part, path in (('development', funding_development), ('holdout', funding_holdout)):
             events, digest = load_funding_csv(path)
             start = datetime.fromisoformat(manifest[part]['start'].replace('Z', '+00:00'))
@@ -410,13 +428,13 @@ class Registry:
                             criterion=values['criterion'])
 
     def run(self, hypothesis_id: str, config_path: Path, data_path: Path, *, futures: Path | None = None,
-            funding: Path | None = None) -> dict:
+            funding: Path | None = None, mark: Path | None = None) -> dict:
         records, manifest = self._state()
         hypothesis = self._hypothesis(records, hypothesis_id)
         if self._find(records, 'freeze', hypothesis_id):
             raise RegistryError(f'{hypothesis_id} is frozen; register a new hypothesis to keep exploring')
         cfg = self._config(config_path, manifest)
-        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'development')
+        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'development', mark)
         criterion = hypothesis['criterion']
         report, content = self._report(candles, cfg, digest, criterion['of_folds'])
         result = self._evaluate(report, criterion, candles, cfg)
@@ -444,7 +462,7 @@ class Registry:
                             config_sha256=config_hash)
 
     def holdout(self, hypothesis_id: str, data_path: Path, *, futures: Path | None = None,
-                funding: Path | None = None) -> dict:
+                funding: Path | None = None, mark: Path | None = None) -> dict:
         records, manifest = self._state()
         hypothesis = self._hypothesis(records, hypothesis_id)
         frozen = self._find(records, 'freeze', hypothesis_id)
@@ -457,7 +475,7 @@ class Registry:
         if used >= manifest['holdout']['max_reads_total']:
             raise RegistryError('holdout read budget for this epoch is exhausted')
         cfg = parse_config(json.dumps(frozen[0]['config']))
-        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'holdout')
+        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'holdout', mark)
         report, content = self._report(candles, cfg, digest, hypothesis['criterion']['of_folds'])
         result = self._evaluate(report, hypothesis['criterion'], candles, cfg)
         family_runs = sum(r['type'] == 'run' and r['family'] == hypothesis['family'] for r in records)
@@ -514,7 +532,7 @@ def add_parser(commands, datetime_arg) -> None:
     init.add_argument('--timeframe-seconds', type=int, required=True)
     init.add_argument('--max-holdout-reads', type=int, default=5)
     fetch = sub.add_parser('fetch', help='download public Binance candles as strict CSV, printing only count and hash')
-    fetch.add_argument('--market', choices=('spot', 'futures', 'funding'), default='spot')
+    fetch.add_argument('--market', choices=('spot', 'futures', 'funding', 'mark'), default='spot')
     fetch.add_argument('--symbol', default='BTCUSDT')
     fetch.add_argument('--interval', default='4h')
     fetch.add_argument('--start-time', type=datetime_arg, required=True)
@@ -528,6 +546,7 @@ def add_parser(commands, datetime_arg) -> None:
     run.add_argument('--data', type=Path, required=True)
     run.add_argument('--futures', type=Path, help='sealed perpetual candles (carry configs)')
     run.add_argument('--funding', type=Path, help='sealed funding history (carry configs)')
+    run.add_argument('--mark', type=Path, help='sealed mark price candles (carry, if the epoch has them)')
     freeze = sub.add_parser('freeze', help='fix the final config before the holdout')
     freeze.add_argument('--id', required=True)
     freeze.add_argument('--config', type=Path, required=True)
@@ -536,9 +555,12 @@ def add_parser(commands, datetime_arg) -> None:
     holdout.add_argument('--data', type=Path, required=True)
     holdout.add_argument('--futures', type=Path)
     holdout.add_argument('--funding', type=Path)
+    holdout.add_argument('--mark', type=Path)
     epoch = sub.add_parser('epoch', help='start a new epoch sealing futures and funding next to spot')
     for name in ('futures-development', 'futures-holdout', 'funding-development', 'funding-holdout'):
         epoch.add_argument(f'--{name}', type=Path, required=True)
+    for name in ('mark-development', 'mark-holdout'):
+        epoch.add_argument(f'--{name}', type=Path)
     epoch.add_argument('--restriction', action='append', default=[])
     epoch.add_argument('--max-holdout-reads', type=int, default=5)
     policy = sub.add_parser('policy', help='move the default criterion to a newer version (one way)')
@@ -579,18 +601,19 @@ def main(args) -> int:
     elif command == 'hypothesis':
         message = f"registered {reg.add_hypothesis(args.file)['hypothesis_id']}"
     elif command == 'run':
-        record = reg.run(args.id, args.config, args.data, futures=args.futures, funding=args.funding)
+        record = reg.run(args.id, args.config, args.data, futures=args.futures, funding=args.funding, mark=args.mark)
         message = (f"{args.id} attempt {record['attempt_in_family']} in {record['family']}: "
                    f"{_summary(record['evaluation'])}; criterion met: {record['development_criterion_met']}")
     elif command == 'freeze':
         message = f"froze {args.id} config {reg.freeze(args.id, args.config)['config_sha256'][:12]}"
     elif command == 'holdout':
-        record = reg.holdout(args.id, args.data, futures=args.futures, funding=args.funding)
+        record = reg.holdout(args.id, args.data, futures=args.futures, funding=args.funding, mark=args.mark)
         message = (f"{args.id} holdout verdict: {record['verdict'].upper()} ({_summary(record['evaluation'])}; "
                    f"after {record['development_runs_in_family']} development runs in family)")
     elif command == 'epoch':
         record = reg.new_epoch(futures_development=args.futures_development, futures_holdout=args.futures_holdout,
                                funding_development=args.funding_development, funding_holdout=args.funding_holdout,
+                               mark_development=args.mark_development, mark_holdout=args.mark_holdout,
                                restrictions=args.restriction, max_reads_total=args.max_holdout_reads)
         message = f"epoch {record['epoch']} sealed in {record['manifest_file']}"
     elif command == 'policy':

@@ -96,6 +96,8 @@ A config with `"strategy": "carry"` (see `research/configs/carry-always.json`) s
 
 Carry runs only through `research run` / `research holdout` with `--futures` and `--funding`, against datasets sealed by `research epoch`. Epoch 2 seals BTCUSDT perpetual candles and funding for the same development and holdout periods as the spot seal. Download them with `research fetch --market futures` and `--market funding`.
 
+When an epoch also seals mark price candles (`research fetch --market mark`, `--mark`), liquidation and funding use the mark price, as Binance does. Without them the simulator falls back to trade prices, where a single wick can liquidate a short that the exchange would have kept (ETHUSDT, 2020-03-13).
+
 ### Strict walk-forward evaluation
 
 The same strict contract can evaluate fixed parameters over consecutive chronological windows:
