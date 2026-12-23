@@ -20,3 +20,25 @@ round numbers. No orders. Same coins, candles, costs, size (half: 0.5% at the st
 4. Only then one exam on January-November 2026: at least 2.75%, drawdown below 20%, above 90% of random runs.
 
 Nothing is tuned after a failure. A rule that passes goes to a virtual account, not to the demo or real one.
+
+## Result, 2026-12-23: both failed on 2021-2025
+
+Numbers: `research/bounce/`. The 2026 exam was not taken for either.
+
+| | Bounce | Cascade |
+|---|---|---|
+| Total after costs | -34% (5 years) | -5% (4 years) |
+| Years with at least 3% | 0 of 5 | 0 of 4 |
+| Max drawdown | 36% | 9% |
+| Random runs beaten | 0% | 3% |
+| Trades | 512 | 70 |
+
+The bounce lost to every random run: after a sharp day these coins tended to go on, which agrees with the breakout
+rule. Open interest was found for 388 of 390 sharp days. This says nothing about bounces within minutes or hours, or
+about live liquidation feeds, which daily candles cannot show.
+
+## Averaging down, an illustration asked for by the owner
+`research/bounce/averaging_illustration.py`: 1/20 of the account per coin in five parts, one more part at each 10%
+fall, everything sold 5% above the average price, no stop. 99.7% of 2426 closed trades won, yet the account fell by
+56% at worst, lost 49% in 2022 and 11% in 2025, and ended with 20 open positions at -64% on average. The total of
++510% comes from 2021 (+477%); the four years after it add about 6% together. Not a candidate rule.
