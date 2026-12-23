@@ -91,13 +91,17 @@ def add_parser(commands) -> None:
 
 
 def main(args) -> int:
-    from . import premium
+    from . import live, premium
     from .watch import DATA, popup
 
     try:
         sys.stdout.write(f'premium: {premium.update(DATA, popup, datetime.now(timezone.utc))}\n')
     except (OSError, ValueError) as error:  # must not stop the daily signals
         sys.stdout.write(f'premium: {error}\n')
+    try:
+        sys.stdout.write(f'tickets: {live.update(DATA, datetime.now(timezone.utc))}\n')
+    except (OSError, ValueError, KeyError) as error:
+        sys.stdout.write(f'tickets: {error!r}\n')
     for attempt in range(3):
         try:
             computed = update(DATA, popup, datetime.now(timezone.utc))

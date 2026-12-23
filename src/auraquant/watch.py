@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .dashboard import render
 from .feeds import SOURCES
+from .live import view
 
 FEED_LIMIT = timedelta(hours=6)    # collected hourly
 SHADOW_LIMIT = timedelta(hours=9)  # recorded every 4 hours
@@ -78,7 +79,7 @@ def main(args) -> int:
     shadows = [Path('research/shadow'), Path('research/shadow-trend')]
     found = check(DATA / 'feeds/health.json', shadows, [s['name'] for s in SOURCES], DATA / 'alert.json', popup, now)
     page = render(DATA / 'feeds/journal.jsonl', shadows, [Path('research'), Path('research/eth')], found, now,
-                  DATA / 'signals.json', DATA / 'premium.json', DATA / 'signals-history.jsonl')
+                  DATA / 'signals.json', DATA / 'premium.json', DATA / 'signals-history.jsonl', view(DATA))
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / 'dashboard.html').write_text(page, encoding='utf-8')
     sys.stdout.write('\n'.join(found or ['ok']) + '\n')

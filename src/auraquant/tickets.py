@@ -51,6 +51,8 @@ class Trade:
     units: float
     risk: float  # money lost at the stop, before costs
     result: float = 0.0
+    closed: date | None = None
+    exit: float | None = None
 
 
 Panel = dict[str, dict[date, Bar]]
@@ -124,10 +126,11 @@ def _exit(trade: Trade, bar: Bar, day: date) -> float | None:
 
 
 def replay(panel: Panel, days: list, luck: random.Random | None = None,
-           size: float = 1.0) -> tuple[list[tuple[date, float]], list[Trade]]:
+           size: float = 1.0, partial: date | None = None, still_open: list | None = None) -> tuple[list[tuple[date, float]], list[Trade]]:
     """Daily account value starting at 1, and closed trades. `luck` replaces coins and sides, not days or counts.
 
-    `size` scales both the risk per trade and the largest position."""
+    `size` scales both the risk per trade and the largest position. On the `partial` day, whose candle
+    is not finished, the time limit does not close trades. `still_open` receives the trades left at the end."""
     cash, held, curve, closed = 1.0, {}, [], []
     value = 1.0
     for day, broke, possible in days:
@@ -150,6 +153,8 @@ def replay(panel: Panel, days: list, luck: random.Random | None = None,
             bar = panel[symbol][day]
             paid = trade.side * trade.units * bar.close * bar.funding
             price, extra = _exit(trade, bar, day), 0.0
+            if day == partial and price == bar.close and price not in (trade.stop, trade.target, bar.open):
+                price = None
             if price is None and day + DAY not in panel[symbol] and day != days[-1][0]:
                 price, extra = bar.close, DELIST_LOSS
             gain = trade.side * trade.units * ((bar.close if price is None else price) - trade.entry)
@@ -161,12 +166,15 @@ def replay(panel: Panel, days: list, luck: random.Random | None = None,
             change = gain - paid - trade.units * price * (COST + extra)
             cash += change
             trade.result += change
+            trade.closed, trade.exit = day, price
             closed.append(trade)
             del held[symbol]
         value = cash + floating
         if value <= 0:
             raise ValueError(f'{day}: account exhausted')
         curve.append((day, value))
+    if still_open is not None:
+        still_open.extend(held.values())
     return curve, closed
 
 

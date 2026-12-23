@@ -68,3 +68,9 @@ Numbers: `research/tickets/exam-2026.json`. Taken once; 2026 can no longer test 
 283 trades, 49% winners. Bitcoin fell 32% in the period; sells made +10.5% and buys -0.8%. Diagnostics: +7.3%
 entering a day late, +5.9% at double costs, the longest losing run was 18 trades. One random run in thirteen did
 as well, and this was the 24th idea tried, so luck is not ruled out. Next: a virtual account on new days.
+
+## Live tickets, from 2026-12-23
+`src/auraquant/live.py` writes each day's signals to an append-only journal, and the virtual account is replayed from
+it with the same code as the exam. Differences: the monthly list comes from contracts still trading that Binance
+itself marks as coins; prices come from the futures API, with Bybit's price shown beside them but not used.
+The account assumes entry at 00:00 UTC; `made_at` and `seen` in the journal record how late a ticket really was.
