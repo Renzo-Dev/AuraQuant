@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from auraquant.crosssection import _table
+from .crosssection import _table
 
 COIN = 2 / 3
 SPOT_COST, FUTURE_COST, DELIVERY_COST = 0.0015, 0.0015, 0.0005

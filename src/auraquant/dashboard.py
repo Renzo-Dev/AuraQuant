@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from html import escape
 from pathlib import Path
+
+from .dated import EDGE
 
 _STYLE = """:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #8884}
@@ -57,6 +59,22 @@ def _signals(path: Path) -> str:
               'шорт при падении и фоне выше 50%.</small>')
 
 
+def _premium(path: Path, now: datetime) -> str:
+    if not path.exists():
+        return '<p>Пока пусто.</p>'
+    data = json.loads(path.read_text(encoding='utf-8'))
+    old = (now.date() - date.fromisoformat(data['day'])).days
+    rows = [[escape(r['symbol']), escape(r['expiry']), f"{r['spot']:.0f}", f"{r['future']:.0f}", f"{r['premium']:+.2%}",
+             f"{r['gain']:+.2%}", f"{r['yearly']:+.1%}", '<b class="ok">большая</b>' if r['large'] else 'маленькая']
+            for r in data['rows']]
+    return ((f'<p class="bad">Данные устарели: последний расчёт {escape(data["day"])}.</p>' if old > 2 else '')
+            + _table(['Монета', 'Фьючерс до', 'Цена монеты', 'Цена фьючерса', 'Разница', 'Итог к сроку', 'В год', 'Оценка'], rows)
+            + f'<small>Расчёт на {escape(data["day"])}, по ценам закрытия предыдущего дня. Купить монету, продать фьючерс, '
+              f'держать до срока. Итог и «в год» — на все вложенные деньги, после комиссий. Большая: выше '
+              f'{data["cash"] + EDGE:.1%} в год (безрисковая ставка {data["cash"]:.1%} плюс {EDGE:.0%}). Способ не прошёл '
+              f'проверку: при резком росте цены не хватает залога, и итог выходит меньше.</small>')
+
+
 def _hypotheses(roots: list[Path]) -> list[list[str]]:
     result = []
     for root in roots:
@@ -86,7 +104,7 @@ def _news(rows: list[dict]) -> list[list[str]]:
 
 
 def render(journal: Path, shadows: list[Path], registries: list[Path], found: list[str], now: datetime,
-           signals: Path = Path('signals.json')) -> str:
+           signals: Path = Path('signals.json'), premium: Path = Path('premium.json')) -> str:
     rows = _rows(journal)
     macro = {r['source']: r for r in sorted((r for r in rows if 'value' in r), key=lambda r: r['key'])}
     health = (''.join(f'<li class="bad">{escape(p)}</li>' for p in found)
@@ -97,6 +115,7 @@ def render(journal: Path, shadows: list[Path], registries: list[Path], found: li
 <h1>AuraQuant</h1><small>Обновлено {now:%Y-%m-%d %H:%M} UTC. Только наблюдение, ордеров нет.</small>
 <h2>Состояние</h2><ul>{health}</ul>
 <h2>Сигналы</h2>{_signals(signals)}
+<h2>Разница цен</h2>{_premium(premium, now)}
 <h2>Shadow mode</h2>{_table(['Конфиг', 'Доходность', 'Позиция', 'Решение', 'Данные на'], _shadow(shadows))}
 <h2>Проверенные идеи</h2>{_table(['Гипотеза', 'Семейство', 'Итог'], _hypotheses(registries))}
 <h2>Макроданные</h2>{_table(['Ряд', 'Значение', 'За дату'], [[escape(n), escape(r['value']), escape(r['key'])] for n, r in sorted(macro.items())])}
