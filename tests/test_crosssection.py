@@ -80,7 +80,7 @@ def test_archive_files_after_the_end_are_not_opened(tmp_path):
 
 
 def test_evaluate_applies_every_criterion():
-    data = panel()
+    data = panel(funding=lambda i: i * 1e-9)  # the funding rule then buys the falling contracts
     plan = weeks(data, FIRST, START + timedelta(days=100))
     result = cs.evaluate(data, plan, {2024: 0.05}, 1, runs=60)
     assert result['strength']['passed'] and result['strength']['good_years'] == 1
