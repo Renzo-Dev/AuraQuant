@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -17,12 +18,15 @@ LIMITS = risk.load_limits(Path(__file__).parents[1] / 'demo-limits.json')
 class Bybit:
     def __init__(self, price=100.0, equity='10000'):
         self.price, self.equity, self.positions, self.orders, self.pnl = price, equity, {}, {}, []
-        self.lose, self.down, self.hosts = 0, False, set()
+        self.lose, self.hosts, self.clock = 0, set(), 0
 
     def __call__(self, url, headers, body):
-        if self.down:
-            raise OSError('timed out')
         where, ok = urlparse(url), lambda result: dict(retCode=0, retMsg='OK', result=result)
+        server = int(time.time() * 1000) + self.clock
+        if 'market/time' in where.path:
+            return dict(ok({}), time=server)
+        if headers and not -1000 < server - int(headers['X-BAPI-TIMESTAMP']) < 10_000:
+            return dict(retCode=10002, retMsg='timestamp')
         if headers:
             self.hosts.add(where.netloc)
             text = headers['X-BAPI-TIMESTAMP'] + 'k' + '10000' + (body if body is not None else where.query)
@@ -80,6 +84,15 @@ def test_ticket_becomes_one_order_with_stop_and_target(folder):
     assert (order['side'], order['qty'], order['stopLoss'], order['takeProfit']) == ('Buy', '5', '90', '115')
     assert float(order['qty']) * 10 == 50  # half a percent of the account at the stop
     assert bybit.hosts == {'api-demo.bybit.com'}
+
+
+def test_wrong_clock_is_corrected(folder):
+    bybit = Bybit()
+    bybit.clock = -14_000
+    client = demo.Client('k', 's', bybit, 1)
+    client.get('/v5/account/wallet-balance')
+    bybit.clock = 60_000
+    client.get('/v5/account/wallet-balance')
 
 
 def test_sell_is_the_mirror(folder):

@@ -27,6 +27,7 @@ KEY = Path.home() / '.config/auraquant/bybit-demo.json'
 LIMITS = Path('demo-limits.json')
 MAX_DRIFT = 0.5        # of the ATR: a price further from the ticket's entry is a different trade
 MIN_NOTIONAL = Decimal(5)
+WRONG_TIME = 10002
 DUPLICATE = 110072     # this order id was already accepted
 
 
@@ -44,10 +45,12 @@ def _curl(url: str, headers: dict[str, str], body: str | None) -> dict:
     config = [f'url = {quote(url)}'] + [f'header = {quote(f"{k}: {v}")}' for k, v in headers.items()]
     if body is not None:
         config.append(f'data-raw = {quote(body)}')
-    done = subprocess.run(['curl', '-sS', '--connect-timeout', '5', '--max-time', '15', '-K', '-'],
+    done = subprocess.run(['curl', '-sS', '--connect-timeout', '5', '--max-time', '15', '-w', '%{stderr}%{http_code}', '-K', '-'],
                           input='\n'.join(config).encode(), capture_output=True)
     if done.returncode:
         raise OSError(f'{url.split("?")[0]}: {done.stderr.decode(errors="replace").strip()}')
+    if done.stderr.endswith(b'401'):
+        raise Refused(401, 'ключ не принят')
     try:
         return json.loads(done.stdout)
     except ValueError:
@@ -57,6 +60,7 @@ def _curl(url: str, headers: dict[str, str], body: str | None) -> dict:
 class Client:
     def __init__(self, key: str, secret: str, send=_curl, tries: int = 5):
         self._key, self._secret, self._send, self._tries = key, secret, send, tries
+        self._ahead: int | None = None  # how far this computer's clock runs ahead, ms
 
     def _ask(self, make) -> dict:
         for n in range(self._tries):
@@ -73,9 +77,25 @@ class Client:
     def public(self, path: str, **params) -> dict:
         return self._ask(lambda: self._send(f'{PUBLIC}{path}?{urlencode(params)}', {}, None))
 
+    def _stamp(self) -> str:
+        """The exchange's time. A slow answer only makes it a little late, which the exchange accepts."""
+        if self._ahead is None:
+            answer = self._send(f'{DEMO}/v5/market/time', {}, None)
+            self._ahead = int(time.time() * 1000) - int(answer['time'])
+        return str(int(time.time() * 1000) - self._ahead)
+
     def _signed(self, path: str, payload: str, body: str | None) -> dict:
+        try:
+            return self._send_signed(path, payload, body)
+        except Refused as error:
+            if error.code != WRONG_TIME:
+                raise
+            self._ahead = None  # the clock was moved: ask again, once
+            return self._send_signed(path, payload, body)
+
+    def _send_signed(self, path: str, payload: str, body: str | None) -> dict:
         def make():
-            stamp = str(int(time.time() * 1000))
+            stamp = self._stamp()
             sign = hmac.new(self._secret.encode(), f'{stamp}{self._key}10000{payload}'.encode(), hashlib.sha256).hexdigest()
             headers = {'X-BAPI-API-KEY': self._key, 'X-BAPI-TIMESTAMP': stamp, 'X-BAPI-RECV-WINDOW': '10000',
                        'X-BAPI-SIGN': sign}
@@ -239,7 +259,14 @@ def main(args) -> int:
 
     if args.key:
         key, secret = input('Demo API key: ').strip(), getpass.getpass('Demo API secret (не показывается): ').strip()
-        balance = Client(key, secret).get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
+        try:
+            balance = Client(key, secret, tries=12).get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
+        except Refused as error:
+            sys.stdout.write(f'Биржа не приняла ключ ({error}). Проверь, что он создан в режиме демо-торговли. Ничего не сохранено.\n')
+            return 1
+        except OSError:
+            sys.stdout.write('Нет связи с биржей. Попробуй ещё раз через минуту. Ничего не сохранено.\n')
+            return 1
         KEY.parent.mkdir(parents=True, exist_ok=True)
         with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:
             json.dump(dict(key=key, secret=secret), stream)
