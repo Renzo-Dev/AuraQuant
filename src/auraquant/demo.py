@@ -30,6 +30,7 @@ LIMITS = Path('demo-limits.json')
 MAX_DRIFT = 0.5        # of the ATR: a price further from the ticket's entry is a different trade
 MIN_NOTIONAL = Decimal(5)
 WRONG_TIME = 10002
+NO_ACCESS = {401, 10003, 10004, 10005}  # the key's fault, not the trade's
 DUPLICATE = 110072     # this order id was already accepted
 
 
@@ -237,6 +238,8 @@ def run(folder: Path, client: Client, now: datetime, limits) -> str:
             try:
                 outcome = _open(client, dict(signal, id=name), equity, positions, state, limits, age)
             except Refused as error:
+                if error.code in NO_ACCESS:
+                    raise  # the ticket stays unsent and is tried again with a better key
                 outcome = dict(status='skipped', why=f'биржа отказала: {error}')
             trades[name].update(outcome)
             opened += outcome['status'] == 'open'
@@ -314,8 +317,9 @@ def main(args) -> int:
         try:
             for place in PLACES:
                 try:
-                    balance = Client(key, secret, tries=12, place=place).get(
-                        '/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
+                    client = Client(key, secret, tries=12, place=place)
+                    balance = client.get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
+                    rights = client.get('/v5/user/query-api')
                     break
                 except Refused as error:
                     refused = error
@@ -324,6 +328,10 @@ def main(args) -> int:
                 return 1
         except OSError:
             sys.stdout.write('Нет связи с биржей. Попробуй ещё раз через минуту. Ничего не сохранено.\n')
+            return 1
+        if rights.get('readOnly') or 'Order' not in rights.get('permissions', {}).get('ContractTrade', []):
+            sys.stdout.write('Ключ настоящий, но торговать им нельзя: создай новый с доступом «Чтение и запись» (Read-Write) '
+                             'и правами на контракты (Orders и Positions). Ничего не сохранено.\n')
             return 1
         KEY.parent.mkdir(parents=True, exist_ok=True)
         with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:

@@ -234,3 +234,28 @@ def test_trial_leaves_nothing_open_when_the_stop_is_missing():
         return answer
     assert not demo.trial(demo.Client('k', 's', careless), said.append, wait=lambda s: None)
     assert not bybit.positions and 'НЕ СТОИТ' in said[0]
+
+
+def test_a_key_without_rights_does_not_use_up_the_ticket(folder):
+    bybit = Bybit()
+
+    def read_only(url, headers, body):
+        return bybit(url, headers, body) if body is None else dict(retCode=10005, retMsg='Permission denied')
+    with pytest.raises(demo.Refused):
+        run(folder, read_only)
+    assert run(folder, bybit)[1]['trades']['aq-261224-AAAUSDT']['status'] == 'open'
+
+
+@pytest.mark.parametrize('read_only, saved', [(1, False), (0, True)])
+def test_key_is_saved_only_when_it_can_trade(tmp_path, monkeypatch, read_only, saved):
+    def exchange(url, headers, body):
+        if 'time' in url:
+            return dict(retCode=0, time=int(time.time() * 1000))
+        return dict(retCode=0, result=dict(readOnly=read_only, permissions=dict(ContractTrade=['Order', 'Position']), list=[dict(totalEquity='5')]))
+    client = demo.Client
+    monkeypatch.setattr(demo, 'KEY', tmp_path / 'a/key.json')
+    monkeypatch.setattr(demo, 'Client', lambda k, s, **kw: client(k, s, exchange, **kw))
+    monkeypatch.setattr('builtins.input', lambda text: 'k')
+    monkeypatch.setattr(demo.getpass, 'getpass', lambda text: 's')
+    from auraquant.cli import main
+    assert main(['demo', '--key']) == (0 if saved else 1) and demo.KEY.exists() is saved
