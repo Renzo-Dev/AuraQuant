@@ -24,6 +24,7 @@ GLOSSARY = {
     'drawdown': ('Просадка', 'Насколько счёт опускался от своего максимума. 11% значит, что из 10 000 $ в худший момент оставалось 8 900 $.'),
     'winners': ('Доля прибыльных', 'Сколько сделок закрыто в плюс. Около половины здесь нормально: прибыльные сделки больше убыточных.'),
     'bybit': ('Bybit и Binance', 'Правило считается по ценам Binance, на них оно проверено. На Bybit цены почти такие же, разница обычно в сотых долях процента.'),
+    'demo': ('Демо-счёт', 'Настоящая биржа Bybit с ненастоящими деньгами. Система сама открывает там сделки, ставит стоп и цель и закрывает их по сроку.'),
     'exam': ('Экзамен 2026', 'Правило записали заранее и один раз проверили на годе, которого оно не видело. Это не обещание: будущее может отличаться.'),
     'risk50': ('Риск рынка', '50% означает обычный уровень за последний год, выше значит тревожнее. Общий риск собран из четырёх рядов: геополитика, неопределённость экономической политики, страх на бирже акций и курс доллара.'),
     'geo': ('Геориск', 'Как много газеты пишут о войнах и угрозах по сравнению с последним годом.'),
@@ -196,6 +197,26 @@ def account(data: dict | None, exam: Path, line) -> str:
                  '<p>Убыточными были 5 месяцев из 11, а самая длинная серия без прибыли — 18 сделок подряд. Почти весь доход дали продажи: рынок падал.</p>'
                  '<p class="warn">Везение не исключено: примерно одна случайная стратегия из 13 сработала не хуже.</p></div></div>')
     return page or '<p>Пока пусто.</p>'
+
+
+def demo(state: dict) -> str:
+    title = f'<h2>Демо-счёт Bybit: автоторговля {hint("demo")}</h2>'
+    if not state:
+        return title + ('<div class="empty"><h3>Ещё не подключён</h3><p>Система готова сама открывать и закрывать сделки на демо-счёте Bybit. '
+                        'Для этого нужен демо-ключ. Настоящих денег здесь нет и не будет.</p></div>')
+    equity, start = float(state['equity']), float(state['start'])
+    money = list(state['trades'].values())
+    done = [t for t in money if t['status'] == 'closed']
+    facts = [('Сейчас на счёте', dollars(equity)), ('Прибыль', f'<span class="{_tone(round(equity - start))}">{dollars(equity - start, True)}</span>'),
+             ('Открыто', str(len(state['positions']))), ('Закрыто в плюс', f'{sum(float(t["result"]) > 0 for t in done)} из {len(done)}' if done else '—')]
+    page = title + '<section class="coin"><dl>' + ''.join(f'<div><dt>{k}</dt><dd>{v}</dd></div>' for k, v in facts) + '</dl></section>'
+    if state.get('halted'):
+        page += '<p class="bad">Новые сделки остановлены: счёт упал на 20% от максимума. Включить снова может только человек.</p>'
+    names = {'open': 'открыта', 'sent': 'отправляется', 'closed': 'закрыта', 'skipped': 'пропущена'}
+    rows = ''.join(f'<tr><td>{escape(coin(t["symbol"]))}</td><td>{"Купить" if t["side"] > 0 else "Продать"}</td><td>{day(date.fromisoformat(t["day"]))}</td>'
+                   f'<td>{names[t["status"]]}</td><td>{escape(t["why"]) if t["status"] == "skipped" else dollars(float(t["result"]), True) if t["status"] == "closed" else ""}</td></tr>'
+                   for t in reversed(money[-40:]))
+    return page + (f'<div class="scroll"><table><tr><th>Монета</th><th>Сделка</th><th>День</th><th>Состояние</th><th>Итог или причина</th></tr>{rows}</table></div>' if rows else '')
 
 
 def guide() -> str:

@@ -220,7 +220,7 @@ def _news(rows: list[dict]) -> list[list[str]]:
 def render(journal: Path, shadows: list[Path], registries: list[Path], found: list[str], now: datetime,
            signals: Path = Path('signals.json'), premium: Path = Path('premium.json'),
            history: Path = Path('signals-history.jsonl'), tickets: dict | None = None,
-           exam: Path = Path('research/tickets')) -> str:
+           exam: Path = Path('research/tickets'), demo: Path = Path('demo.json')) -> str:
     rows = _rows(journal)
     macro = {r['source']: r for r in sorted((r for r in rows if 'value' in r), key=lambda r: r['key'])}
     health = (''.join(f'<li class="bad">{escape(p)}</li>' for p in found)
@@ -232,7 +232,7 @@ def render(journal: Path, shadows: list[Path], registries: list[Path], found: li
     font = Path(__file__).with_name('geologica.css')
     pages = [('today', 'Сегодня', tradeview.today(tickets, headlines, now)),
              ('trades', 'Сделки', tradeview.trades(tickets, exam)),
-             ('account', 'Счёт', tradeview.account(tickets, exam, _line)),
+             ('account', 'Счёт', tradeview.demo(_load(demo)) + tradeview.account(tickets, exam, _line)),
              ('market', 'Рынок', f"""<h2>BTC и ETH: общий фон</h2>{_coins(signal_data, premium_data)}
 <h2>Если следовать этому фону: второй виртуальный счёт</h2>{_paper(history)}
 <h2>Разница цен: монета и фьючерс {hint('premium')}</h2><p><b>{escape(calm)}.</b> {escape(why)}</p>{_premium(premium, now)}"""),

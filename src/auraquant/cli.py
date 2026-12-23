@@ -83,6 +83,9 @@ def _parser() -> argparse.ArgumentParser:
     from . import signals
 
     signals.add_parser(commands)
+    from . import demo
+
+    demo.add_parser(commands)
     return parser
 
 
@@ -99,6 +102,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from . import signals
 
             return signals.main(args)
+        if args.command == "demo":
+            from . import demo
+
+            return demo.main(args)
         if args.command == "watch":
             from . import watch
 

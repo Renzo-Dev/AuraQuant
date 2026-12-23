@@ -1,0 +1,256 @@
+"""Carries out the daily tickets on a Bybit demo account: real order handling, no real money.
+
+Orders can only go to the demo host. The key is a demo key kept in a file outside the repository.
+Stop and target are attached to the entry order, so they stay on the exchange when this computer is off.
+"""
+from __future__ import annotations
+
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import date, datetime, timezone
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from pathlib import Path
+from urllib.parse import urlencode
+
+from . import risk
+from .live import SIZE
+from .tickets import HOLD_DAYS, MAX_OPEN, MAX_SIZE, RISK, STOP, TARGET
+
+DEMO, PUBLIC = 'https://api-demo.bybit.com', 'https://api.bybit.com'
+KEY = Path.home() / '.config/auraquant/bybit-demo.json'
+LIMITS = Path('demo-limits.json')
+MAX_DRIFT = 0.5        # of the ATR: a price further from the ticket's entry is a different trade
+MIN_NOTIONAL = Decimal(5)
+DUPLICATE = 110072     # this order id was already accepted
+
+
+class Refused(Exception):
+    """The exchange answered and said no."""
+
+    def __init__(self, code: int, text: str):
+        super().__init__(f'{code}: {text}')
+        self.code = code
+
+
+def _curl(url: str, headers: dict[str, str], body: str | None) -> dict:
+    """The key travels on standard input, so it never shows in the list of processes."""
+    quote = lambda text: '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+    config = [f'url = {quote(url)}'] + [f'header = {quote(f"{k}: {v}")}' for k, v in headers.items()]
+    if body is not None:
+        config.append(f'data-raw = {quote(body)}')
+    done = subprocess.run(['curl', '-sS', '--connect-timeout', '5', '--max-time', '15', '-K', '-'],
+                          input='\n'.join(config).encode(), capture_output=True)
+    if done.returncode:
+        raise OSError(f'{url.split("?")[0]}: {done.stderr.decode(errors="replace").strip()}')
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise OSError(f'{url.split("?")[0]}: not JSON') from None
+
+
+class Client:
+    def __init__(self, key: str, secret: str, send=_curl, tries: int = 5):
+        self._key, self._secret, self._send, self._tries = key, secret, send, tries
+
+    def _ask(self, make) -> dict:
+        for n in range(self._tries):
+            try:
+                answer = make()
+                break
+            except OSError:
+                if n == self._tries - 1:
+                    raise
+        if answer.get('retCode') != 0:
+            raise Refused(answer.get('retCode'), str(answer.get('retMsg')))
+        return answer['result']
+
+    def public(self, path: str, **params) -> dict:
+        return self._ask(lambda: self._send(f'{PUBLIC}{path}?{urlencode(params)}', {}, None))
+
+    def _signed(self, path: str, payload: str, body: str | None) -> dict:
+        def make():
+            stamp = str(int(time.time() * 1000))
+            sign = hmac.new(self._secret.encode(), f'{stamp}{self._key}10000{payload}'.encode(), hashlib.sha256).hexdigest()
+            headers = {'X-BAPI-API-KEY': self._key, 'X-BAPI-TIMESTAMP': stamp, 'X-BAPI-RECV-WINDOW': '10000',
+                       'X-BAPI-SIGN': sign}
+            if body is None:
+                return self._send(f'{DEMO}{path}?{payload}', headers, None)
+            return self._send(f'{DEMO}{path}', dict(headers, **{'Content-Type': 'application/json'}), body)
+        return self._ask(make)
+
+    def get(self, path: str, **params) -> dict:
+        return self._signed(path, urlencode(params), None)
+
+    def order(self, **fields) -> None:
+        """Safe to repeat: the exchange accepts each `orderLinkId` once."""
+        body = json.dumps(dict(fields, category='linear', orderType='Market', positionIdx=0))
+        try:
+            self._signed('/v5/order/create', body, body)
+        except Refused as error:
+            if error.code != DUPLICATE:
+                raise
+
+
+def _to(value: float | Decimal, step: str, rounding) -> Decimal:
+    step_ = Decimal(step)
+    return (Decimal(str(value)) / step_).quantize(Decimal(1), rounding) * step_
+
+
+def _text(value: Decimal) -> str:
+    return format(value.normalize(), 'f')
+
+
+def _read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+
+
+def _open(client: Client, signal: dict, equity: Decimal, positions: dict, state: dict, limits, age: int) -> dict:
+    """Try one ticket. Returns what to remember about it."""
+    symbol, side, atr = signal['symbol'], signal['side'], signal['atr']
+    if symbol in positions:
+        return dict(status='skipped', why='по этой монете уже есть позиция')
+    if len(positions) >= MAX_OPEN:
+        return dict(status='skipped', why='уже открыто 10 позиций')
+    found = client.public('/v5/market/instruments-info', category='linear', symbol=symbol)['list']
+    if not found or found[0]['status'] != 'Trading':
+        return dict(status='skipped', why='на Bybit нет такой монеты')
+    last = float(client.public('/v5/market/tickers', category='linear', symbol=symbol)['list'][0]['lastPrice'])
+    if abs(last - signal['open']) > MAX_DRIFT * atr:
+        return dict(status='skipped', why='цена ушла от входа слишком далеко', price=last)
+    lot, tick = found[0]['lotSizeFilter'], found[0]['priceFilter']['tickSize']
+    stop, target = signal['open'] - side * STOP * atr, signal['open'] + side * TARGET * atr
+    if stop <= 0 or target <= 0:
+        return dict(status='skipped', why='цель или стоп ниже нуля')
+    money = float(equity)
+    units = SIZE * min(RISK * money / abs(last - stop), MAX_SIZE * money / last)
+    amount = _to(units, lot['qtyStep'], ROUND_DOWN)
+    worth = amount * Decimal(str(last))
+    if amount < Decimal(lot['minOrderQty']) or worth < max(MIN_NOTIONAL, Decimal(lot.get('minNotionalValue') or 0)):
+        return dict(status='skipped', why='сделка меньше минимальной на бирже')
+    account = risk.Account(equity, Decimal(state['peak']), Decimal(state['day_start']),
+                           {s: p['signed'] for s, p in positions.items()}, age, state.get('halted', False))
+    verdict = risk.check(limits, account, {symbol: side * worth})
+    if not verdict.allowed:
+        return dict(status='skipped', why='остановил контроль рисков: ' + ', '.join(verdict.reasons))
+    client.order(symbol=symbol, side='Buy' if side > 0 else 'Sell', qty=_text(amount), orderLinkId=signal['id'],
+                 stopLoss=_text(_to(stop, tick, ROUND_HALF_UP)), takeProfit=_text(_to(target, tick, ROUND_HALF_UP)),
+                 tpslMode='Full')
+    positions[symbol] = dict(signed=side * worth, size=amount, side=side)
+    return dict(status='open', price=last, qty=_text(amount), stop=stop, target=target, side=side)
+
+
+def _closed(client: Client, symbol: str, since: datetime, now: datetime) -> list[dict]:
+    """Closed results since a moment; the exchange answers for at most seven days at a time."""
+    rows, start, end = [], int(since.timestamp() * 1000), int(now.timestamp() * 1000)
+    while start < end:
+        stop = min(end, start + 7 * 86_400_000 - 1)
+        rows += client.get('/v5/position/closed-pnl', category='linear', symbol=symbol, startTime=start, endTime=stop,
+                           limit=100)['list']
+        start = stop + 1
+    return rows
+
+
+def run(folder: Path, client: Client, now: datetime, limits) -> str:
+    """Bring the demo account in line with today's journal. Touches only positions this program opened."""
+    path, today = folder / 'demo.json', now.date()
+    state = _read(path)
+    trades = state.setdefault('trades', {})
+    save = lambda: path.write_text(json.dumps(state), encoding='utf-8')
+    equity = Decimal(client.get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity'])
+    positions = {}
+    for p in client.get('/v5/position/list', category='linear', settleCoin='USDT', limit=200)['list']:
+        if Decimal(p['size']) > 0:
+            side = 1 if p['side'] == 'Buy' else -1
+            positions[p['symbol']] = dict(signed=side * Decimal(p['positionValue']), size=Decimal(p['size']), side=side,
+                                          entry=p['avgPrice'], profit=p['unrealisedPnl'])
+    state.setdefault('start', str(equity))
+    state['peak'] = str(max(equity, Decimal(state.get('peak', '0'))))
+    if state.get('day') != today.isoformat():
+        state.update(day=today.isoformat(), day_start=str(equity))
+    account = risk.Account(equity, Decimal(state['peak']), Decimal(state['day_start']), {}, 0)
+    state['halted'] = state.get('halted', False) or risk.check(limits, account, {}).halt
+    closed = opened = 0
+    for name, trade in trades.items():
+        if trade['status'] not in ('open', 'sent'):
+            continue
+        symbol, held = trade['symbol'], positions.get(trade['symbol'])
+        if trade['status'] == 'sent' and held and held['side'] == trade['side']:
+            trade['status'] = 'open'  # the answer was lost, the order was not
+        if held is None or held['side'] != trade['side']:
+            rows = _closed(client, symbol, datetime.fromisoformat(trade['at']), now)
+            if rows:  # otherwise the entry may still be on its way; look again next time
+                trade.update(status='closed', result=str(sum(Decimal(r['closedPnl']) for r in rows)), closed=now.isoformat())
+                closed += 1
+            elif trade['status'] == 'sent' and trade['day'] != today.isoformat():
+                trade.update(status='skipped', why='не удалось отправить вовремя: не было связи')
+        elif (today - date.fromisoformat(trade['day'])).days >= HOLD_DAYS:
+            client.order(symbol=symbol, side='Sell' if held['side'] > 0 else 'Buy', qty=_text(held['size']),
+                         reduceOnly=True, orderLinkId=f'{name}-end')
+        save()
+    journal, live = folder / 'tickets-journal.jsonl', _read(folder / 'tickets.json')
+    record = json.loads(journal.read_text(encoding='utf-8').splitlines()[-1]) if journal.exists() else {}
+    if record.get('day') == today.isoformat() and not (folder / 'STOP').exists():
+        age = max(0, int((now - datetime.fromisoformat(live['updated'])).total_seconds()))
+        for signal in record['signals']:
+            name = f'aq-{today:%y%m%d}-{signal["symbol"]}'
+            if trades.get(name, {}).get('status', 'sent') != 'sent':
+                continue
+            known = dict(symbol=signal['symbol'], side=signal['side'], day=today.isoformat(), at=now.isoformat())
+            trades[name] = dict(known, at=trades.get(name, known)['at'], status='sent')
+            save()  # before the order, so that a lost answer cannot lose the trade
+            try:
+                outcome = _open(client, dict(signal, id=name), equity, positions, state, limits, age)
+            except Refused as error:
+                outcome = dict(status='skipped', why=f'биржа отказала: {error}')
+            trades[name].update(outcome)
+            opened += outcome['status'] == 'open'
+            save()
+    state.update(equity=str(equity), updated=now.isoformat(), positions={
+        s: dict(side=p['side'], size=str(p['size']), entry=p['entry'], profit=p['profit'])
+        for s, p in positions.items() if 'entry' in p})
+    state.setdefault('curve', {})[today.isoformat()] = str(equity)
+    save()
+    return f'equity {equity}, opened {opened}, closed {closed}' + (', HALTED' if state['halted'] else '')
+
+
+def connect(path: Path = KEY) -> Client | None:
+    if not path.exists():
+        return None
+    if path.stat().st_mode & 0o077:
+        raise ValueError(f'{path} can be read by others: chmod 600')
+    values = json.loads(path.read_text(encoding='utf-8'))
+    return Client(values['key'], values['secret'])
+
+
+def add_parser(commands) -> None:
+    parser = commands.add_parser('demo', help='carry out tickets on a Bybit demo account; no real money')
+    parser.add_argument('--key', action='store_true', help='enter and save the demo key')
+    parser.add_argument('--check', action='store_true', help='only show the demo balance')
+
+
+def main(args) -> int:
+    from .watch import DATA
+
+    if args.key:
+        key, secret = input('Demo API key: ').strip(), getpass.getpass('Demo API secret (не показывается): ').strip()
+        balance = Client(key, secret).get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
+        KEY.parent.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:
+            json.dump(dict(key=key, secret=secret), stream)
+        KEY.chmod(0o600)
+        sys.stdout.write(f'Ключ работает и сохранён. На демо-счёте {balance} USD.\n')
+        return 0
+    client = connect()
+    if client is None:
+        sys.stdout.write('no demo key\n')
+    elif args.check:
+        sys.stdout.write(client.get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity'] + '\n')
+    else:
+        sys.stdout.write(run(DATA, client, datetime.now(timezone.utc), risk.load_limits(LIMITS)) + '\n')
+    return 0

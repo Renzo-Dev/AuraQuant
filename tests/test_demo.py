@@ -1,0 +1,173 @@
+import hashlib
+import hmac
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from auraquant import demo, risk
+from auraquant.dashboard import render
+
+NOW = datetime(2026, 12, 24, 0, 5, tzinfo=timezone.utc)
+LIMITS = risk.load_limits(Path(__file__).parents[1] / 'demo-limits.json')
+
+
+class Bybit:
+    def __init__(self, price=100.0, equity='10000'):
+        self.price, self.equity, self.positions, self.orders, self.pnl = price, equity, {}, {}, []
+        self.lose, self.down, self.hosts = 0, False, set()
+
+    def __call__(self, url, headers, body):
+        if self.down:
+            raise OSError('timed out')
+        where, ok = urlparse(url), lambda result: dict(retCode=0, retMsg='OK', result=result)
+        if headers:
+            self.hosts.add(where.netloc)
+            text = headers['X-BAPI-TIMESTAMP'] + 'k' + '10000' + (body if body is not None else where.query)
+            assert headers['X-BAPI-SIGN'] == hmac.new(b's', text.encode(), hashlib.sha256).hexdigest()
+        if 'wallet' in where.path:
+            return ok(dict(list=[dict(totalEquity=self.equity)]))
+        if 'position/list' in where.path:
+            return ok(dict(list=list(self.positions.values())))
+        if 'closed-pnl' in where.path:
+            asked = parse_qs(where.query)
+            assert int(asked['endTime'][0]) - int(asked['startTime'][0]) <= 7 * 86_400_000
+            return ok(dict(list=self.pnl))
+        if 'instruments' in where.path:
+            return ok(dict(list=[dict(status='Trading', lotSizeFilter=dict(qtyStep='0.1', minOrderQty='0.1', minNotionalValue='5'),
+                                      priceFilter=dict(tickSize='0.05'))]))
+        if 'tickers' in where.path:
+            return ok(dict(list=[dict(lastPrice=str(self.price))]))
+        order = json.loads(body)
+        if order['orderLinkId'] in self.orders:
+            return dict(retCode=demo.DUPLICATE, retMsg='duplicate')
+        self.orders[order['orderLinkId']] = order
+        if order.get('reduceOnly'):
+            del self.positions[order['symbol']]
+        else:
+            self.positions[order['symbol']] = dict(symbol=order['symbol'], side=order['side'], size=order['qty'], avgPrice=str(self.price),
+                                                   positionValue=str(float(order['qty']) * self.price), unrealisedPnl='0')
+        if self.lose:
+            self.lose -= 1
+            raise OSError('answer lost')
+        return ok({})
+
+
+@pytest.fixture
+def folder(tmp_path):
+    write(tmp_path, NOW)
+    return tmp_path
+
+
+def write(folder, now, side=1, signals=None):
+    signals = [dict(symbol='AAAUSDT', side=side, atr=5.0, open=100.0, seen=100.0)] if signals is None else signals
+    (folder / 'tickets-journal.jsonl').write_text(json.dumps(dict(day=now.date().isoformat(), signals=signals)) + '\n')
+    (folder / 'tickets.json').write_text(json.dumps(dict(updated=now.isoformat())))
+
+
+def run(folder, bybit, now=NOW, tries=3):
+    said = demo.run(folder, demo.Client('k', 's', bybit, tries), now, LIMITS)
+    return said, json.loads((folder / 'demo.json').read_text())
+
+
+def test_ticket_becomes_one_order_with_stop_and_target(folder):
+    bybit = Bybit()
+    run(folder, bybit), run(folder, bybit)
+    (name, order), = bybit.orders.items()
+    assert name == 'aq-261224-AAAUSDT' and len(name) <= 36
+    assert (order['side'], order['qty'], order['stopLoss'], order['takeProfit']) == ('Buy', '5', '90', '115')
+    assert float(order['qty']) * 10 == 50  # half a percent of the account at the stop
+    assert bybit.hosts == {'api-demo.bybit.com'}
+
+
+def test_sell_is_the_mirror(folder):
+    write(folder, NOW, side=-1)
+    bybit = Bybit()
+    run(folder, bybit)
+    order, = bybit.orders.values()
+    assert (order['side'], order['stopLoss'], order['takeProfit']) == ('Sell', '110', '85')
+
+
+def test_lost_answers_never_double_or_forget_a_trade(folder):
+    bybit = Bybit()
+    bybit.lose = 1
+    _, state = run(folder, bybit)
+    assert len(bybit.orders) == 1 and state['trades']['aq-261224-AAAUSDT']['status'] == 'open'
+    other = Bybit()
+    other.lose = 9
+    (folder / 'demo.json').unlink()
+    with pytest.raises(OSError):
+        run(folder, other, tries=1)
+    assert json.loads((folder / 'demo.json').read_text())['trades']['aq-261224-AAAUSDT']['status'] == 'sent'
+    other.lose = 0
+    _, state = run(folder, other)
+    assert len(other.orders) == 1 and state['trades']['aq-261224-AAAUSDT']['status'] == 'open'
+
+
+@pytest.mark.parametrize('change, why', [
+    (dict(price=103.0), 'слишком далеко'), (dict(equity='30'), 'меньше минимальной')])
+def test_reasons_to_skip(folder, change, why):
+    bybit = Bybit(**change)
+    _, state = run(folder, bybit)
+    assert not bybit.orders and why in state['trades']['aq-261224-AAAUSDT']['why']
+
+
+def test_foreign_position_and_stop_file_are_respected(folder):
+    bybit = Bybit()
+    mine = dict(symbol='AAAUSDT', side='Buy', size='1', avgPrice='90', positionValue='100', unrealisedPnl='0')
+    bybit.positions['AAAUSDT'] = mine
+    run(folder, bybit), run(folder, bybit, NOW + timedelta(days=30))
+    assert not bybit.orders and bybit.positions['AAAUSDT'] == mine
+    (folder / 'demo.json').unlink()
+    (folder / 'STOP').touch()
+    empty = Bybit()
+    run(folder, empty)
+    assert not empty.orders
+
+
+def test_big_loss_halts_new_trades_until_a_person_clears_it(folder):
+    write(folder, NOW, signals=[])
+    run(folder, Bybit())
+    later = NOW + timedelta(days=1)
+    write(folder, later)
+    bybit = Bybit(equity='7900')
+    said, _ = run(folder, bybit, later)
+    assert 'HALTED' in said and not bybit.orders
+    write(folder, later + timedelta(days=1))
+    bybit.equity = '9900'
+    assert 'HALTED' in run(folder, bybit, later + timedelta(days=1))[0] and not bybit.orders
+
+
+def test_closes_on_the_tenth_day_and_records_the_result(folder):
+    bybit = Bybit()
+    run(folder, bybit)
+    write(folder, NOW, signals=[])
+    run(folder, bybit, NOW + timedelta(days=9))
+    assert len(bybit.orders) == 1
+    run(folder, bybit, NOW + timedelta(days=10))
+    end = bybit.orders['aq-261224-AAAUSDT-end']
+    assert end['reduceOnly'] and end['side'] == 'Sell' and not bybit.positions
+    bybit.pnl = [dict(closedPnl='12.5')]
+    _, state = run(folder, bybit, NOW + timedelta(days=10, hours=1))
+    assert state['trades']['aq-261224-AAAUSDT']['status'] == 'closed'
+    page = render(folder / 'x', [], [], [], NOW, demo=folder / 'demo.json', exam=folder)
+    assert 'закрыта' in page and '1 из 1' in page
+
+
+def test_yesterdays_ticket_is_not_opened_late(folder):
+    bybit = Bybit()
+    run(folder, bybit, NOW + timedelta(days=1))
+    assert not bybit.orders
+
+
+def test_key_file_must_be_private(tmp_path):
+    path = tmp_path / 'k.json'
+    assert demo.connect(path) is None
+    path.write_text('{"key": "k", "secret": "s"}')
+    path.chmod(0o644)
+    with pytest.raises(ValueError):
+        demo.connect(path)
+    path.chmod(0o600)
+    assert demo.connect(path)

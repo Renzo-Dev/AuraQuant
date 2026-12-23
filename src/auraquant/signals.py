@@ -91,7 +91,7 @@ def add_parser(commands) -> None:
 
 
 def main(args) -> int:
-    from . import live, premium
+    from . import demo, live, premium, risk
     from .watch import DATA, popup
 
     try:
@@ -102,6 +102,13 @@ def main(args) -> int:
         sys.stdout.write(f'tickets: {live.update(DATA, datetime.now(timezone.utc))}\n')
     except (OSError, ValueError, KeyError) as error:
         sys.stdout.write(f'tickets: {error!r}\n')
+    try:
+        client = demo.connect()
+        if client:
+            said = demo.run(DATA, client, datetime.now(timezone.utc), risk.load_limits(demo.LIMITS))
+            sys.stdout.write(f'demo: {said}\n')
+    except (OSError, ValueError, KeyError, demo.Refused) as error:
+        sys.stdout.write(f'demo: {error!r}\n')
     for attempt in range(3):
         try:
             computed = update(DATA, popup, datetime.now(timezone.utc))
