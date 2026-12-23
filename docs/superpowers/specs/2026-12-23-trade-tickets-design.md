@@ -25,3 +25,21 @@ return was computed. It is the 24th idea tried on this history, so a pass would 
 
 Also reported, without a threshold: trades per week, share of winners, mean result per trade in units of risk.
 Nothing is tuned after a failure.
+
+## Result, 2026-12-23: failed on 2021-2025, by drawdown alone
+
+Numbers: `research/tickets/development-2021-2025.json`. The 2026 exam was not taken.
+
+| Test | Needed | Got |
+|---|---|---|
+| Years with at least 3% | 4 of 5 | 5 of 5 (+21, +16, +10, +12, +17%) |
+| Max drawdown | below 20% | 29% |
+| Random runs beaten | 97.5% | 100% |
+
+5.7 trades a week, 48% winners, mean result +0.066 of the risk per trade.
+
+Diagnostics, which do not change the verdict:
+- 300 trades were recomputed from the raw files by separate code; the 14 that differed did so by funding.
+- Entering a day later leaves +12% in five years instead of +102%: the result depends on acting at once.
+- Without the best 5% of trades the mean result is slightly negative; t over 28-day blocks is 1.44, which is weak.
+- Double costs leave +47%. The same trades at half size give +51% with a 15% drawdown.
