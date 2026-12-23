@@ -39,7 +39,7 @@ Numbers: `research/tickets/development-2021-2025.json`. The 2026 exam was not ta
 5.7 trades a week, 48% winners, mean result +0.066 of the risk per trade.
 
 Diagnostics, which do not change the verdict:
-- 300 trades were recomputed from the raw files by separate code; the 14 that differed did so by funding.
+- 300 trades were recomputed from the raw files by separate code; the 14 that differed did so by funding and, in one, by the delisting loss.
 - Entering a day later leaves +12% in five years instead of +102%: the result depends on acting at once.
 - Without the best 5% of trades the mean result is slightly negative; t over 28-day blocks is 1.44, which is weak.
 - Double costs leave +47%. The same trades at half size give +51% with a 15% drawdown.
