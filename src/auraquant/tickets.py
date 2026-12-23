@@ -114,7 +114,7 @@ def plan(panel: Panel, first: date, end: date) -> list[tuple[date, list[Signal],
     return result
 
 
-def _exit(trade: Trade, bar: Bar, day: date) -> float | None:
+def _exit(trade: Trade, bar: Bar, day: date, hold: int = HOLD_DAYS) -> float | None:
     side = trade.side
     if side * (bar.open - trade.stop) <= 0:
         return bar.open
@@ -122,15 +122,17 @@ def _exit(trade: Trade, bar: Bar, day: date) -> float | None:
         return trade.stop
     if side * ((bar.high if side > 0 else bar.low) - trade.target) >= 0:
         return trade.target
-    return bar.close if (day - trade.opened).days >= HOLD_DAYS - 1 else None
+    return bar.close if (day - trade.opened).days >= hold - 1 else None
 
 
 def replay(panel: Panel, days: list, luck: random.Random | None = None,
-           size: float = 1.0, partial: date | None = None, still_open: list | None = None) -> tuple[list[tuple[date, float]], list[Trade]]:
+           size: float = 1.0, partial: date | None = None, still_open: list | None = None,
+           exits: tuple[float, float, int] = (STOP, TARGET, HOLD_DAYS)) -> tuple[list[tuple[date, float]], list[Trade]]:
     """Daily account value starting at 1, and closed trades. `luck` replaces coins and sides, not days or counts.
 
     `size` scales both the risk per trade and the largest position. On the `partial` day, whose candle
     is not finished, the time limit does not close trades. `still_open` receives the trades left at the end."""
+    stop, target, hold = exits
     cash, held, curve, closed = 1.0, {}, [], []
     value = 1.0
     for day, broke, possible in days:
@@ -140,19 +142,19 @@ def replay(panel: Panel, days: list, luck: random.Random | None = None,
         for signal in signals:
             if signal.symbol in held or len(held) >= MAX_OPEN or signal.atr <= 0:
                 continue
-            price, distance = panel[signal.symbol][day].open, STOP * signal.atr
+            price, distance = panel[signal.symbol][day].open, stop * signal.atr
             if signal.side > 0 and distance >= price:
                 continue
             units = size * min(RISK * value / distance, MAX_SIZE * value / price)
             held[signal.symbol] = Trade(signal.symbol, signal.side, day, price, price - signal.side * distance,
-                                        price + signal.side * TARGET * signal.atr, units, units * distance,
+                                        price + signal.side * target * signal.atr, units, units * distance,
                                         -units * price * COST)
             cash -= units * price * COST
         floating = 0.0
         for symbol, trade in list(held.items()):
             bar = panel[symbol][day]
             paid = trade.side * trade.units * bar.close * bar.funding
-            price, extra = _exit(trade, bar, day), 0.0
+            price, extra = _exit(trade, bar, day, hold), 0.0
             if day == partial and price == bar.close and price not in (trade.stop, trade.target, bar.open):
                 price = None
             if price is None and day + DAY not in panel[symbol] and day != days[-1][0]:
@@ -184,18 +186,19 @@ _shared: dict = {}
 
 def _lucky(seed: int) -> float:
     try:
-        return replay(_shared['panel'], _shared['days'], random.Random(seed), _shared['size'])[0][-1][1] - 1
+        return replay(_shared['panel'], _shared['days'], random.Random(seed), _shared['size'], exits=_shared['exits'])[0][-1][1] - 1
     except ValueError:
         return -1.0
 
 
-def evaluate(panel: Panel, days: list, needed_years: int, runs: int = LUCK_RUNS, size: float = 1.0) -> dict:
+def evaluate(panel: Panel, days: list, needed_years: int, runs: int = LUCK_RUNS, size: float = 1.0,
+             exits: tuple[float, float, int] = (STOP, TARGET, HOLD_DAYS)) -> dict:
     from multiprocessing import get_context
 
-    _shared.update(panel=panel, days=days, size=size)
+    _shared.update(panel=panel, days=days, size=size, exits=exits)
     with get_context('fork').Pool(3) as pool:
         luck = sorted(pool.map(_lucky, range(runs), chunksize=20))
-    curve, trades = replay(panel, days, size=size)
+    curve, trades = replay(panel, days, size=size, exits=exits)
     result = summary(curve)
     spans = defaultdict(int)
     for day, _ in curve:
