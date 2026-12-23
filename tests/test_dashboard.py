@@ -30,3 +30,17 @@ def test_shadow_and_hypotheses_are_listed(tmp_path):
     (shadow / 'plan.json').write_text(json.dumps(dict(configs={'BTC/a': {}})))
     page = render(tmp_path / 'none', [shadow], [root], ['источник x: молчит'], NOW)
     assert 'H-001' in page and 'не прошла holdout' in page and 'BTC/a' in page and 'источник x' in page
+
+
+def test_headline_follows_the_data(tmp_path):
+    day = dict(price='100', trend=-1, composite=-1, composite_risk=.8, geo_risk=.5)
+    signals, premium = tmp_path / 's.json', tmp_path / 'p.json'
+    row = dict(symbol='BTCUSDT', expiry='2027-03-26', spot=100, future=101, premium=.01, gain=.003, yearly=.012, large=False)
+    page = lambda now=NOW: render(tmp_path / 'none', [], [], [], now, signals, premium)
+    signals.write_text(json.dumps(dict(day='2026-12-23', symbols={'BTCUSDT': [day, dict(day, price='90')]})))
+    assert 'ещё не пришли' in page()
+    premium.write_text(json.dumps(dict(day='2026-12-23', cash=.04, rows=[row])))
+    assert 'делать ничего не нужно' in page() and 'Шорт' in page() and '<dd>+1.2%</dd>' in page()
+    premium.write_text(json.dumps(dict(day='2026-12-23', cash=.04, rows=[dict(row, large=True)])))
+    assert 'Большая разница цен: BTC' in page()
+    assert 'ещё не пришли' in page(NOW.replace(day=24))

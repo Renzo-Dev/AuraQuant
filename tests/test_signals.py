@@ -41,4 +41,4 @@ def test_update_runs_once_a_day_and_announces_changes(tmp_path):
     assert update(tmp_path, sent.append, NOW + timedelta(days=1), lambda: calm, load)
     assert len(sent) == 1 and 'BTCUSDT: ЛОНГ' in sent[0] and 'НЕ доказано' in sent[0]
     page = render(tmp_path / 'none', [], [], [], NOW, tmp_path / 'signals.json')
-    assert 'ЛОНГ' in page and 'не доказано' in page
+    assert '<dd>Лонг</dd>' in page and 'не доказана' in page

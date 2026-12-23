@@ -9,9 +9,23 @@ from pathlib import Path
 
 from .dated import EDGE
 
-_STYLE = """:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}
-table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #8884}
-h2{margin-top:32px}.bad{color:#c0392b}.ok{color:#1e8449}small{opacity:.7}"""
+_STYLE = """:root{color-scheme:dark;--bg:#0b0e16;--panel:#141824;--line:#2a3042;--fg:#f3f5ff;--fg2:#c4cce0;--muted:#a4aec6;--hi:#bcaaff;--soft:#292444;--ok:#50dfb2;--warn:#f6bf69;--bad:#ff8897}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#fff;--panel:#fff;--line:#dfe3ee;--fg:#171b30;--fg2:#36405c;--muted:#55607a;--hi:#5937b9;--soft:#eee9ff;--ok:#076647;--warn:#884d05;--bad:#aa2540}}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,main{padding-inline:max(16px,calc(50vw - 540px))}header{background:#130b2e;color:#f6f3ff;padding-block:28px 32px}
+header p{margin:0;color:#cfc6ec;max-width:70ch}h1{margin:14px 0 10px;font-size:clamp(26px,4vw,40px);line-height:1.1;letter-spacing:-.03em}
+main{padding-block:28px 64px}h2{margin:44px 0 12px;font-size:20px}h3{margin:0;font-size:18px}p{margin:0 0 12px}
+small,.note{font-size:13px;color:var(--muted)}a{color:inherit;text-underline-offset:3px}a:hover{color:var(--hi)}
+.coins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.coin{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;padding:18px 20px 4px}.top b{font-size:26px}
+.coin svg{display:block;width:100%;height:120px}.coin dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-top:1px solid var(--line)}
+.coin dl div{padding:12px 8px 14px 20px}dt{font-size:13px;color:var(--muted)}dd{margin:0;font-size:17px;font-weight:600}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px 16px 9px 0;border-bottom:1px solid var(--line)}th{font-size:13px;font-weight:500;color:var(--muted)}
+th,td:not(:last-child){white-space:nowrap}.bad{color:var(--bad)}.ok{color:var(--ok)}.warn{color:var(--warn)}header .bad{color:#ff93a1}header .ok{color:#5fe3b9}ul{margin:12px 0 0;padding:0;list-style:none}
+details{margin-top:28px;border-top:1px solid var(--line)}summary{padding:14px 0;min-height:44px;font-size:17px;font-weight:600;cursor:pointer}summary:focus-visible,a:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+@media(max-width:760px){.coins{grid-template-columns:minmax(0,1fr)}.coin dl{grid-template-columns:repeat(2,minmax(0,1fr))}}"""
+_RULES = {'carry-always': 'Carry, всегда в сделке', 'carry-filter-9': 'Carry с фильтром', 'tsmom-28d': 'Тренд за 28 дней'}
+_ACTIONS = {'ENTER': 'войти', 'EXIT': 'выйти', 'HOLD': 'держать', 'STAY_OUT': 'не входить', 'SHORT': 'шорт', 'LONG': 'лонг'}
 
 
 def _rows(path: Path) -> list[dict]:
@@ -23,7 +37,7 @@ def _table(head: list[str], rows: list[list[str]]) -> str:
     if not rows:
         return '<p>Пока пусто.</p>'
     cells = lambda tag, row: ''.join(f'<{tag}>{c}</{tag}>' for c in row)
-    return f"<table><tr>{cells('th', head)}</tr>{''.join(f'<tr>{cells(chr(116) + chr(100), r)}</tr>' for r in rows)}</table>"
+    return f"<div class=scroll><table><tr>{cells('th', head)}</tr>{''.join(f'<tr>{cells(chr(116) + chr(100), r)}</tr>' for r in rows)}</table></div>"
 
 
 def _shadow(roots: list[Path]) -> list[list[str]]:
@@ -39,24 +53,62 @@ def _shadow(roots: list[Path]) -> list[list[str]]:
                 continue
             decisions = [d for r in mine for d in r['decisions']]
             last = mine[-1]
-            result.append([escape(name), f"{float(last['total_return']):+.2%}", escape(last['quantity']),
-                           escape(decisions[-1]['action']) if decisions else '—', escape(last['as_of'])])
+            coin, _, rule = name.partition('/')
+            action = decisions[-1]['action'] if decisions else '—'
+            result.append([escape(coin), escape(_RULES.get(rule, rule)), f"{float(last['total_return']):+.2%}",
+                           escape(_ACTIONS.get(action, action)), escape(last['as_of'][:16].replace('T', ' '))])
     return result
 
 
-def _signals(path: Path) -> str:
-    if not path.exists():
+def _load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+
+
+def _line(prices: list[float]) -> str:
+    low, high = min(prices), max(prices)
+    points = ' '.join(f'{i * 500 / max(1, len(prices) - 1):.1f},{108 - (v - low) / ((high - low) or 1) * 88:.1f}'
+                      for i, v in enumerate(prices))
+    return (f'<svg viewBox="0 0 500 120" preserveAspectRatio="none" role="img" aria-label="Цена: от {low:.0f} до {high:.0f}">'
+            f'<polygon points="0,120 {points} 500,120" fill="var(--soft)"/><polyline points="{points}" fill="none" '
+            'stroke="var(--hi)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>')
+
+
+def _card(symbol: str, last: dict, rows: list[dict], best: str, direction: str) -> str:
+    price = f"{float(last['price']):,.0f}".replace(',', '\u00a0')
+    facts = [('Сигнал', direction.capitalize()), ('Общий риск', f"{last['composite_risk']:.0%}"),
+             ('Геориск', f"{last['geo_risk']:.0%}"), ('Разница в год', best)]
+    return (f'<section class="coin"><div class="top"><h3>{escape(symbol.removesuffix("USDT"))}</h3><b>{price} $</b></div>'
+            + _line([float(r['price']) for r in rows])
+            + '<dl>' + ''.join(f'<div><dt>{k}</dt><dd>{v}</dd></div>' for k, v in facts) + '</dl></section>')
+
+
+def _coins(signals: dict, premium: dict) -> str:
+    if not signals:
         return '<p>Пока пусто.</p>'
     from .signals import NAMES
 
-    data = json.loads(path.read_text(encoding='utf-8'))
-    today = [[escape(s), f"<b>{NAMES[r['composite']]}</b>", NAMES[r['trend']], f"{r['geo_risk']:.0%}",
-              f"{r['composite_risk']:.0%}", f"{float(r['price']):.0f}", escape(r['day'])]
-             for s, rows in data['symbols'].items() for r in rows[-1:]]
-    return ('<p class="bad">Преимущество не доказано: правило не прошло ни историю, ни 2026 год.</p>'
-            + _table(['Монета', 'Сигнал', 'Только тренд', 'Геориск', 'Общий фон', 'Цена', 'День'], today)
-            + '<small>Геориск и фон: 50% — обычный уровень за год. Лонг при росте и фоне ниже 50%, '
-              'шорт при падении и фоне выше 50%.</small>')
+    cards = []
+    for symbol, rows in signals['symbols'].items():
+        last = rows[-1]
+        found = [r for r in premium.get('rows', []) if r['symbol'] == symbol]
+        best = f"{max(r['yearly'] for r in found):+.1%}" if found else '—'
+        cards.append(_card(symbol, last, rows, best, NAMES[last['composite']]))
+    return (f'<div class="coins">{"".join(cards)}</div><p class="note" style="margin-top:12px">Сигнал на {escape(signals["day"])}, '
+            'цена на конец предыдущего дня, график за последние недели. Риск 50% — обычный уровень за год. Лонг: цена растёт и риск ниже 50%. '
+            'Шорт: цена падает и риск выше 50%. <b class="warn">Прибыльность сигнала не доказана.</b></p>')
+
+
+def _verdict(signals: dict, premium: dict, now: datetime) -> tuple[str, str]:
+    """Headline and one explanation. Nothing here has passed its tests, so nothing here advises a trade."""
+    today = now.date().isoformat()
+    large = sorted({r['symbol'].removesuffix('USDT') for r in premium.get('rows', []) if r['large']})
+    if signals.get('day') != today or premium.get('day') != today:
+        return 'Данные за сегодня ещё не пришли', 'Ниже последние, которые есть. Система попробует снова в течение часа.'
+    if large:
+        return (f'Большая разница цен: {", ".join(large)}',
+                'Это подсказка посмотреть внимательнее, а не совет входить: способ не прошёл проверку.')
+    return ('Сегодня делать ничего не нужно',
+            'Разница цен маленькая, а сигналы лонг и шорт не доказаны, поэтому торговать по ним на реальные деньги не стоит.')
 
 
 def _premium(path: Path, now: datetime) -> str:
@@ -108,17 +160,20 @@ def render(journal: Path, shadows: list[Path], registries: list[Path], found: li
     rows = _rows(journal)
     macro = {r['source']: r for r in sorted((r for r in rows if 'value' in r), key=lambda r: r['key'])}
     health = (''.join(f'<li class="bad">{escape(p)}</li>' for p in found)
-              or '<li class="ok">Все сборщики и журналы работают.</li>')
+              or '<li class="ok">Все сборщики и журналы отвечали в последние часы.</li>')
+    signal_data, premium_data = _load(signals), _load(premium)
+    title, reason = _verdict(signal_data, premium_data, now)
+    ideas = _hypotheses(registries)
     return f"""<!DOCTYPE html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="600"><title>AuraQuant</title><style>{_STYLE}</style>
-<h1>AuraQuant</h1><small>Обновлено {now:%Y-%m-%d %H:%M} UTC. Только наблюдение, ордеров нет.</small>
-<h2>Состояние</h2><ul>{health}</ul>
-<h2>Сигналы</h2>{_signals(signals)}
-<h2>Разница цен</h2>{_premium(premium, now)}
-<h2>Shadow mode</h2>{_table(['Конфиг', 'Доходность', 'Позиция', 'Решение', 'Данные на'], _shadow(shadows))}
-<h2>Проверенные идеи</h2>{_table(['Гипотеза', 'Семейство', 'Итог'], _hypotheses(registries))}
-<h2>Макроданные</h2>{_table(['Ряд', 'Значение', 'За дату'], [[escape(n), escape(r['value']), escape(r['key'])] for n, r in sorted(macro.items())])}
+<header><p>AuraQuant, обновлено {now:%Y-%m-%d %H:%M} UTC. Только наблюдение, ордеров нет.</p>
+<h1>{escape(title)}</h1><p>{escape(reason)}</p><ul>{health}</ul></header>
+<main>{_coins(signal_data, premium_data)}
+<h2>Разница цен: монета и фьючерс</h2>{_premium(premium, now)}
+<h2>Shadow mode: правила на виртуальных деньгах</h2>{_table(['Монета', 'Правило', 'Доходность', 'Решение', 'Данные на, UTC'], _shadow(shadows))}
 <h2>Новости</h2>{_table(['Время UTC', 'Источник', 'Заголовок'], _news(rows))}
-</html>
+<details><summary>Макроданные</summary>{_table(['Ряд', 'Значение', 'За дату'], [[escape(n), escape(r['value']), escape(r['key'])] for n, r in sorted(macro.items())])}</details>
+<details><summary>Проверенные идеи из реестра: {len(ideas)}</summary>{_table(['Гипотеза', 'Семейство', 'Итог'], ideas)}</details>
+</main></html>
 """
