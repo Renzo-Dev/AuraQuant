@@ -41,3 +41,20 @@ Passing allows only a shadow record, not real money.
 1. Hold to delivery (chosen): no forecast, fewest trades.
 2. Trade the premium itself, leaving early: more trades and needs a forecast.
 3. Coin-margined contracts: no liquidation when fully covered, but no idle-cash choice and margin in the coin.
+
+## Result, 2026-12-23: failed on 2021-2025
+
+Numbers: `research/dated/development-2021-2025.json`. The 2026 exam was not taken.
+
+| Test | Needed | Got |
+|---|---|---|
+| Mean yearly excess | 3 points | 1.5 |
+| Mean excess without the best year | 1 point | 0.97 |
+| Worst year's excess | -1 point | -0.7 |
+| Max drawdown | below 10% | 5.0% |
+| Liquidations | 0 | 0 |
+
+Diagnostics, which do not change the verdict: 16 trades, all delivered, in a position 39% of the time. In 2021 the
+premium at entry was worth about 7.6% by hand accounting, but the replay earned 2.7%: rallies forced 14 cut backs
+while the premium was at its widest, so shorts were bought back at a loss. With unlimited margin, which nobody
+has, the mean excess would be 2.8 points, still below the bar.
