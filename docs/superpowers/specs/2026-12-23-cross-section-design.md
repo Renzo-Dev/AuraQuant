@@ -32,3 +32,17 @@ Nothing is tuned after a failure.
 1. Long and short baskets from a liquid universe (chosen): removes the market, gives many observations.
 2. Spot plus perpetual on the highest funding: needs two trades per coin and spot listings.
 3. A model over many features: too easy to overfit with the evidence available.
+
+## Result, 2026-12-23: both rules failed on 2021-2025
+
+Numbers: `research/crosssection/development-2021-2025.json`. The 2026 exam was not taken.
+
+| Rule | Total | Max drawdown | Good years | Random baskets beaten |
+|---|---|---|---|---|
+| funding | +47% | 61% | 1 of 5 | 99.9% |
+| strength | -31% | 62% | 1 of 5 | 93.8% |
+
+Flaw in the luck check: random baskets trade more (161% of equity a week against 96% for `funding`), so part of
+that 99.9% is lower cost. In a diagnostic without costs `funding` makes +185% against +154% for the 97.5th
+percentile of 200 random runs: probably a real effect, but earned mostly in 2021 (+123%), -8% in 2025, with a
+51% drawdown, and too small to pay for trading it. The diagnostic does not change the verdict.
