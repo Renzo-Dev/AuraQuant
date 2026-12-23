@@ -8,6 +8,7 @@ from html import escape
 from pathlib import Path
 
 from .dated import EDGE
+from .paper import START, load as load_paper
 
 _STYLE = """:root{color-scheme:dark;--bg:#0b0e16;--panel:#141824;--line:#2a3042;--fg:#f3f5ff;--fg2:#c4cce0;--muted:#a4aec6;--hi:#bcaaff;--soft:#292444;--ok:#50dfb2;--warn:#f6bf69;--bad:#ff8897}
 @media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#fff;--panel:#fff;--line:#dfe3ee;--fg:#171b30;--fg2:#36405c;--muted:#55607a;--hi:#5937b9;--soft:#eee9ff;--ok:#076647;--warn:#884d05;--bad:#aa2540}}
@@ -127,6 +128,24 @@ def _premium(path: Path, now: datetime) -> str:
               f'проверку: при резком росте цены не хватает залога, и итог выходит меньше.</small>')
 
 
+def _paper(path: Path) -> str:
+    state = load_paper(path)
+    if not state['curve']:
+        return '<p>Пока пусто.</p>'
+    day, value, holding = state['curve'][-1]
+    days = len(state['curve'])
+    money = lambda x: f'{x:,.0f}'.replace(',', '\u00a0') + ' $'
+    tone = 'ok' if value > START else 'bad' if value < START else 'fg'
+    facts = [('По сигналам', f'<span class="{tone}">{money(value)}</span>'), ('Просто держать монеты', money(holding)),
+             ('Худшая просадка', f"{state['drawdown']:.1%}"), ('Дней / сделок', f"{days} / {state['trades']}")]
+    note = ('Первая сделка будет по цене следующего дня. ' if days == 1 else '')
+    return ('<section class="coin">' + (_line([v for _, v, _ in state['curve']]) if days > 2 else '')
+            + '<dl>' + ''.join(f'<div><dt>{k}</dt><dd>{v}</dd></div>' for k, v in facts) + '</dl></section>'
+            + f'<p class="note" style="margin-top:12px">Старт {money(START)}, данные на {escape(day)}. {note}Каждый сигнал исполняется по цене '
+              'следующего дня, комиссии учтены. В сделке лишь часть денег, поэтому изменения небольшие. '
+              '<b class="warn">До 22 декабря 2027 года выводов не делаем: короткий результат может быть везением.</b></p>')
+
+
 def _hypotheses(roots: list[Path]) -> list[list[str]]:
     result = []
     for root in roots:
@@ -156,7 +175,8 @@ def _news(rows: list[dict]) -> list[list[str]]:
 
 
 def render(journal: Path, shadows: list[Path], registries: list[Path], found: list[str], now: datetime,
-           signals: Path = Path('signals.json'), premium: Path = Path('premium.json')) -> str:
+           signals: Path = Path('signals.json'), premium: Path = Path('premium.json'),
+           history: Path = Path('signals-history.jsonl')) -> str:
     rows = _rows(journal)
     macro = {r['source']: r for r in sorted((r for r in rows if 'value' in r), key=lambda r: r['key'])}
     health = (''.join(f'<li class="bad">{escape(p)}</li>' for p in found)
@@ -170,6 +190,7 @@ def render(journal: Path, shadows: list[Path], registries: list[Path], found: li
 <header><p>AuraQuant, обновлено {now:%Y-%m-%d %H:%M} UTC. Только наблюдение, ордеров нет.</p>
 <h1>{escape(title)}</h1><p>{escape(reason)}</p><ul>{health}</ul></header>
 <main>{_coins(signal_data, premium_data)}
+<h2>Если бы ты следовал сигналам: виртуальный счёт</h2>{_paper(history)}
 <h2>Разница цен: монета и фьючерс</h2>{_premium(premium, now)}
 <h2>Shadow mode: правила на виртуальных деньгах</h2>{_table(['Монета', 'Правило', 'Доходность', 'Решение', 'Данные на, UTC'], _shadow(shadows))}
 <h2>Новости</h2>{_table(['Время UTC', 'Источник', 'Заголовок'], _news(rows))}

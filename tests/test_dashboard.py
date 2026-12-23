@@ -44,3 +44,14 @@ def test_headline_follows_the_data(tmp_path):
     premium.write_text(json.dumps(dict(day='2026-12-23', cash=.04, rows=[dict(row, large=True)])))
     assert 'Большая разница цен: BTC' in page()
     assert 'ещё не пришли' in page(NOW.replace(day=24))
+
+
+def test_virtual_account_is_shown(tmp_path):
+    history = tmp_path / 'h.jsonl'
+    page = lambda: render(tmp_path / 'none', [], [], [], NOW, tmp_path / 'x', tmp_path / 'y', history)
+    write = lambda prices: history.write_text(''.join(json.dumps(dict(
+        day=f'2026-12-{23 + n}', symbol='BTCUSDT', price=p, composite=-1, size=1)) + '\n' for n, p in enumerate(prices)))
+    write(['100'])
+    assert 'Первая сделка' in page() and '10\u00a0000 $' in page()
+    write(['100', '100', '90'])
+    assert 'Первая сделка' not in page() and '10\u00a0982 $' in page() and '9\u00a0000 $' in page()
