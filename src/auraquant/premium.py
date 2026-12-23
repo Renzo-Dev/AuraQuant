@@ -32,16 +32,17 @@ def deliveries(day: date, count: int = 3) -> list[date]:
     return found
 
 
-def download(url: str) -> bytes | None:
-    """File content, or None when the archive answers that it has no such file."""
-    done = subprocess.run(['curl', '-sS', '--connect-timeout', '8', '--max-time', '20', '-w', '%{stderr}%{http_code}', url],
-                          capture_output=True)
-    code = done.stderr.decode(errors='replace')[-3:]
-    if done.returncode == 0 and code == '200':
-        return done.stdout
-    if done.returncode == 0 and code == '404':
-        return None
-    raise OSError(f'{url}: {done.stderr.decode(errors="replace").strip()}')
+def download(url: str, tries: int = 6) -> bytes | None:
+    """File content, or None when the archive answers that it has no such file. The network here comes and goes."""
+    for _ in range(tries):
+        done = subprocess.run(['curl', '-sS', '--connect-timeout', '5', '--max-time', '15', '-w', '%{stderr}%{http_code}',
+                               url], capture_output=True)
+        said = done.stderr.decode(errors='replace').strip()
+        if done.returncode == 0 and said.endswith('200'):
+            return done.stdout
+        if done.returncode == 0 and said.endswith('404'):
+            return None
+    raise OSError(f'{url}: {said}')
 
 
 def _candle(content: bytes) -> tuple[float, float]:
