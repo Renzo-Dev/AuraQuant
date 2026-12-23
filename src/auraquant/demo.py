@@ -144,6 +144,8 @@ def _open(client: Client, signal: dict, equity: Decimal, positions: dict, state:
     if not found or found[0]['status'] != 'Trading':
         return dict(status='skipped', why='на Bybit нет такой монеты')
     last = float(client.public('/v5/market/tickers', category='linear', symbol=symbol)['list'][0]['lastPrice'])
+    if client.place == 'testnet':  # its prices are not the market's: keep the shape of the trade at the local price
+        signal, atr = dict(signal, open=last), atr * last / signal['open']
     if abs(last - signal['open']) > MAX_DRIFT * atr:
         return dict(status='skipped', why='цена ушла от входа слишком далеко', price=last)
     lot, tick = found[0]['lotSizeFilter'], found[0]['priceFilter']['tickSize']
@@ -214,8 +216,9 @@ def run(folder: Path, client: Client, now: datetime, limits) -> str:
             if rows:  # otherwise the entry may still be on its way; look again next time
                 trade.update(status='closed', result=str(sum(Decimal(r['closedPnl']) for r in rows)), closed=now.isoformat())
                 closed += 1
-            elif trade['status'] == 'sent' and trade['day'] != today.isoformat():
-                trade.update(status='skipped', why='не удалось отправить вовремя: не было связи')
+            elif trade['day'] != today.isoformat():
+                trade.update(status='skipped', why='не удалось отправить вовремя: не было связи' if trade['status'] == 'sent'
+                             else 'биржа не нашла, кто продаст или купит')
         elif (today - date.fromisoformat(trade['day'])).days >= HOLD_DAYS:
             client.order(symbol=symbol, side='Sell' if held['side'] > 0 else 'Buy', qty=_text(held['size']),
                          reduceOnly=True, orderLinkId=f'{name}-end')
@@ -246,6 +249,47 @@ def run(folder: Path, client: Client, now: datetime, limits) -> str:
     return f'equity {equity}, opened {opened}, closed {closed}' + (', HALTED' if state['halted'] else '')
 
 
+def trial(client: Client, say, symbol: str = 'BTCUSDT', wait=time.sleep) -> bool:
+    """Open the smallest possible trade with a stop and a target, look at it, and close it."""
+    def held() -> dict | None:
+        rows = client.get('/v5/position/list', category='linear', symbol=symbol)['list']
+        return next((p for p in rows if Decimal(p['size'] or 0) > 0), None)
+
+    def until(test) -> dict | None:
+        for _ in range(8):
+            found = held()
+            if test(found):
+                return found
+            wait(1)
+        raise OSError('биржа не подтвердила изменение позиции')
+    if held():
+        say(f'По {symbol} уже есть позиция, пробную сделку не открываю.')
+        return False
+    found = client.public('/v5/market/instruments-info', category='linear', symbol=symbol)['list'][0]
+    last = Decimal(client.public('/v5/market/tickers', category='linear', symbol=symbol)['list'][0]['lastPrice'])
+    lot, tick = found['lotSizeFilter'], found['priceFilter']['tickSize']
+    amount = Decimal(lot['minOrderQty'])
+    while amount * last < max(MIN_NOTIONAL, Decimal(lot.get('minNotionalValue') or 0)):
+        amount += Decimal(lot['qtyStep'])
+    name = f'aq-trial-{int(time.time())}'
+    client.order(symbol=symbol, side='Buy', qty=_text(amount), orderLinkId=name, tpslMode='Full',
+                 stopLoss=_text(_to(last * Decimal('0.95'), tick, ROUND_HALF_UP)),
+                 takeProfit=_text(_to(last * Decimal('1.05'), tick, ROUND_HALF_UP)))
+    try:
+        position = until(lambda p: p)
+        say(f'Куплено {position["size"]} {symbol} по {position["avgPrice"]}. Стоп {position["stopLoss"] or "НЕ СТОИТ"}, '
+            f'цель {position["takeProfit"] or "НЕ СТОИТ"}.')
+        good = bool(position['stopLoss'] and position['takeProfit'])
+    finally:  # whatever happened above, leave nothing open; closing without a position is refused harmlessly
+        try:
+            client.order(symbol=symbol, side='Sell', qty=_text(amount), reduceOnly=True, orderLinkId=f'{name}-end')
+        except Refused as error:
+            say(f'Закрытие: {error}')
+    until(lambda p: not p)
+    say('Закрыто. ' + ('Всё работает.' if good else 'Но стоп или цель не поставились.'))
+    return good
+
+
 def connect(path: Path = KEY) -> Client | None:
     if not path.exists():
         return None
@@ -258,6 +302,7 @@ def connect(path: Path = KEY) -> Client | None:
 def add_parser(commands) -> None:
     parser = commands.add_parser('demo', help='carry out tickets on a Bybit demo account; no real money')
     parser.add_argument('--key', action='store_true', help='enter and save the demo key')
+    parser.add_argument('--trial', action='store_true', help='open and close the smallest possible trade')
     parser.add_argument('--check', action='store_true', help='only show the demo balance')
 
 
@@ -289,6 +334,12 @@ def main(args) -> int:
     client = connect()
     if client is None:
         sys.stdout.write('no demo key\n')
+    elif args.trial:
+        try:
+            return 0 if trial(client, lambda text: sys.stdout.write(text + '\n')) else 1
+        except (OSError, Refused) as error:
+            sys.stdout.write(f'Не получилось: {error}\nПроверь на сайте биржи, не осталась ли открытая позиция.\n')
+            return 1
     elif args.check:
         sys.stdout.write(client.get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity'] + '\n')
     else:

@@ -51,7 +51,7 @@ class Bybit:
         if order.get('reduceOnly'):
             del self.positions[order['symbol']]
         else:
-            self.positions[order['symbol']] = dict(symbol=order['symbol'], side=order['side'], size=order['qty'], avgPrice=str(self.price),
+            self.positions[order['symbol']] = dict(symbol=order['symbol'], side=order['side'], size=order['qty'], avgPrice=str(self.price), stopLoss=order.get('stopLoss', ''), takeProfit=order.get('takeProfit', ''),
                                                    positionValue=str(float(order['qty']) * self.price), unrealisedPnl='0')
         if self.lose:
             self.lose -= 1
@@ -199,3 +199,38 @@ def test_testnet_uses_its_own_host_and_record(folder):
     assert bybit.hosts == {'api-testnet.bybit.com'} and len(bybit.orders) == 1
     assert json.loads((folder / 'demo.json').read_text())['place'] == 'testnet'
     assert len(list(folder.glob('demo-demo-*.json'))) == 1
+
+
+def test_testnet_keeps_the_shape_of_the_trade(folder):
+    bybit = Bybit(price=200.0)
+    demo.run(folder, demo.Client('k', 's', bybit, 3, 'testnet'), NOW, LIMITS)
+    order, = bybit.orders.values()
+    assert (order['stopLoss'], order['takeProfit'], order['qty']) == ('180', '230', '2.5')
+
+
+def test_unfilled_order_is_not_called_open_forever(folder):
+    bybit = Bybit()
+    run(folder, bybit)
+    bybit.positions.clear()
+    assert run(folder, bybit)[1]['trades']['aq-261224-AAAUSDT']['status'] == 'open'
+    assert run(folder, bybit, NOW + timedelta(days=1))[1]['trades']['aq-261224-AAAUSDT']['status'] == 'skipped'
+
+
+def test_trial_opens_checks_and_closes():
+    bybit, said = Bybit(), []
+    assert demo.trial(demo.Client('k', 's', bybit), said.append, wait=lambda s: None)
+    assert not bybit.positions and [o['side'] for o in bybit.orders.values()] == ['Buy', 'Sell'] and 'Всё работает' in said[-1]
+    bybit.positions['BTCUSDT'] = dict(symbol='BTCUSDT', side='Buy', size='1')
+    assert not demo.trial(demo.Client('k', 's', bybit), said.append) and len(bybit.orders) == 2
+
+
+def test_trial_leaves_nothing_open_when_the_stop_is_missing():
+    bybit, said = Bybit(), []
+
+    def careless(url, headers, body):
+        answer = bybit(url, headers, body)
+        for p in bybit.positions.values():
+            p['stopLoss'] = ''
+        return answer
+    assert not demo.trial(demo.Client('k', 's', careless), said.append, wait=lambda s: None)
+    assert not bybit.positions and 'НЕ СТОИТ' in said[0]

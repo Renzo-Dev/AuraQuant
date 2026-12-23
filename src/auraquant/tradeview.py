@@ -211,6 +211,8 @@ def demo(state: dict) -> str:
     facts = [('Сейчас на счёте', dollars(equity)), ('Прибыль', f'<span class="{_tone(round(equity - start))}">{dollars(equity - start, True)}</span>'),
              ('Открыто', str(len(state['positions']))), ('Закрыто в плюс', f'{sum(float(t["result"]) > 0 for t in done)} из {len(done)}' if done else '—')]
     page = title + '<section class="coin"><dl>' + ''.join(f'<div><dt>{k}</dt><dd>{v}</dd></div>' for k, v in facts) + '</dl></section>'
+    if state.get('place') == 'testnet':
+        page += '<p class="warn">Цены на testnet ненастоящие. Здесь видно, как система открывает и закрывает сделки, но прибыль и убыток ничего не значат.</p>'
     if state.get('halted'):
         page += '<p class="bad">Новые сделки остановлены: счёт упал на 20% от максимума. Включить снова может только человек.</p>'
     names = {'open': 'открыта', 'sent': 'отправляется', 'closed': 'закрыта', 'skipped': 'пропущена'}
