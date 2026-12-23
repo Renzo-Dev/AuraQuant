@@ -80,6 +80,9 @@ def _parser() -> argparse.ArgumentParser:
     from . import watch
 
     watch.add_parser(commands)
+    from . import signals
+
+    signals.add_parser(commands)
     return parser
 
 
@@ -92,6 +95,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from . import registry
 
             return registry.main(args)
+        if args.command == "signals":
+            from . import signals
+
+            return signals.main(args)
         if args.command == "watch":
             from . import watch
 

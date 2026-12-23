@@ -7,7 +7,7 @@ import pytest
 from auraquant.georisk import agreed, attach_risk, luck_check, simulate_georisk
 from auraquant.research import parse_config
 from auraquant.research_evaluation import run_walk_forward
-from auraquant.riskindex import LAGS, RiskIndex, load, to_csv
+from auraquant.riskindex import LAGS, RiskIndex, fetch, load, to_csv
 from auraquant.tsmom import simulate_momentum
 from test_carry import START, bars
 
@@ -72,3 +72,18 @@ def test_risk_score_uses_only_published_values(tmp_path):
 def test_rising_series_scores_high():
     days = [date(2024, 1, 1) + timedelta(days=i) for i in range(500)]
     assert RiskIndex({'GPRD': {d: float(i) for i, d in enumerate(days)}}, 'geo').score(days[-1]) == 1.0
+
+
+def test_failed_series_keeps_its_cached_copy(tmp_path):
+    cache, day = tmp_path / 'risk.csv', date(2024, 1, 1)
+    assert fetch(cache, lambda name: {day: 1.0})['GPRD'] == {day: 1.0}
+
+    def partly(name):
+        if name == 'GPRD':
+            raise TimeoutError('timed out')
+        return {day: 2.0}
+
+    again = fetch(cache, partly)
+    assert again['GPRD'] == {day: 1.0} and again['VIXCLS'] == {day: 2.0}
+    with pytest.raises(TimeoutError):
+        fetch(tmp_path / 'none.csv', partly)

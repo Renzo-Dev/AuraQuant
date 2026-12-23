@@ -77,7 +77,8 @@ def main(args) -> int:
     now = datetime.now(timezone.utc)
     shadows = [Path('research/shadow'), Path('research/shadow-trend')]
     found = check(DATA / 'feeds/health.json', shadows, [s['name'] for s in SOURCES], DATA / 'alert.json', popup, now)
-    page = render(DATA / 'feeds/journal.jsonl', shadows, [Path('research'), Path('research/eth')], found, now)
+    page = render(DATA / 'feeds/journal.jsonl', shadows, [Path('research'), Path('research/eth')], found, now,
+                  DATA / 'signals.json')
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / 'dashboard.html').write_text(page, encoding='utf-8')
     sys.stdout.write('\n'.join(found or ['ok']) + '\n')

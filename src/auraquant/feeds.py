@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
@@ -104,10 +105,13 @@ def collect(sources: list[dict], journal: Path, fetch=fetch_url) -> tuple[int, l
     journal.parent.mkdir(parents=True, exist_ok=True)
     health = journal.with_name('health.json')  # last successful fetch per source
     succeeded = json.loads(health.read_text()) if health.exists() else {}
-    for source in sources:
+    # Fetch together, so one hanging publisher does not delay the rest; write one by one.
+    with ThreadPoolExecutor(8) as pool:
+        pages = [pool.submit(fetch, source['url']) for source in sources]
+    for source, page in zip(sources, pages):
         name = source['name']
         try:
-            items = (parse_rss if source['kind'] == 'rss' else parse_fred)(fetch(source['url']))
+            items = (parse_rss if source['kind'] == 'rss' else parse_fred)(page.result())
         except (OSError, ValueError) as exc:
             errors.append(f'{name}: {exc}')
             continue

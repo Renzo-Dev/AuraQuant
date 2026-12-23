@@ -42,6 +42,21 @@ def _shadow(roots: list[Path]) -> list[list[str]]:
     return result
 
 
+def _signals(path: Path) -> str:
+    if not path.exists():
+        return '<p>Пока пусто.</p>'
+    from .signals import NAMES
+
+    data = json.loads(path.read_text(encoding='utf-8'))
+    today = [[escape(s), f"<b>{NAMES[r['composite']]}</b>", NAMES[r['trend']], f"{r['geo_risk']:.0%}",
+              f"{r['composite_risk']:.0%}", f"{float(r['price']):.0f}", escape(r['day'])]
+             for s, rows in data['symbols'].items() for r in rows[-1:]]
+    return ('<p class="bad">Преимущество не доказано: правило не прошло ни историю, ни 2026 год.</p>'
+            + _table(['Монета', 'Сигнал', 'Только тренд', 'Геориск', 'Общий фон', 'Цена', 'День'], today)
+            + '<small>Геориск и фон: 50% — обычный уровень за год. Лонг при росте и фоне ниже 50%, '
+              'шорт при падении и фоне выше 50%.</small>')
+
+
 def _hypotheses(roots: list[Path]) -> list[list[str]]:
     result = []
     for root in roots:
@@ -70,7 +85,8 @@ def _news(rows: list[dict]) -> list[list[str]]:
     return result
 
 
-def render(journal: Path, shadows: list[Path], registries: list[Path], found: list[str], now: datetime) -> str:
+def render(journal: Path, shadows: list[Path], registries: list[Path], found: list[str], now: datetime,
+           signals: Path = Path('signals.json')) -> str:
     rows = _rows(journal)
     macro = {r['source']: r for r in sorted((r for r in rows if 'value' in r), key=lambda r: r['key'])}
     health = (''.join(f'<li class="bad">{escape(p)}</li>' for p in found)
@@ -80,6 +96,7 @@ def render(journal: Path, shadows: list[Path], registries: list[Path], found: li
 <meta http-equiv="refresh" content="600"><title>AuraQuant</title><style>{_STYLE}</style>
 <h1>AuraQuant</h1><small>Обновлено {now:%Y-%m-%d %H:%M} UTC. Только наблюдение, ордеров нет.</small>
 <h2>Состояние</h2><ul>{health}</ul>
+<h2>Сигналы</h2>{_signals(signals)}
 <h2>Shadow mode</h2>{_table(['Конфиг', 'Доходность', 'Позиция', 'Решение', 'Данные на'], _shadow(shadows))}
 <h2>Проверенные идеи</h2>{_table(['Гипотеза', 'Семейство', 'Итог'], _hypotheses(registries))}
 <h2>Макроданные</h2>{_table(['Ряд', 'Значение', 'За дату'], [[escape(n), escape(r['value']), escape(r['key'])] for n, r in sorted(macro.items())])}

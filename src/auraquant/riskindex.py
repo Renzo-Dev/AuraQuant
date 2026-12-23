@@ -67,7 +67,7 @@ GPR_URL = 'https://www.matteoiacoviello.com/gpr_files/data_gpr_daily_recent.xls'
 FIRST_DAY = date(2019, 1, 1)
 
 
-def _download(name: str, attempts: int = 4) -> dict[date, float]:
+def _download(name: str, attempts: int = 2) -> dict[date, float]:
     from .feeds import _FRED, fetch_url, parse_fred
 
     for attempt in range(attempts):
@@ -88,8 +88,20 @@ def _download(name: str, attempts: int = 4) -> dict[date, float]:
     raise AssertionError('unreachable')
 
 
-def fetch() -> dict[str, dict[date, float]]:
+def fetch(cache: Path | None = None, download=_download) -> dict[str, dict[date, float]]:
+    """Download every series; one that fails keeps its cached copy. RiskIndex rejects a stale copy."""
     from concurrent.futures import ThreadPoolExecutor
 
+    series = load(cache)[0] if cache is not None and cache.exists() else {}
     with ThreadPoolExecutor(len(LAGS)) as pool:
-        return dict(zip(LAGS, pool.map(_download, LAGS)))
+        pending = {name: pool.submit(download, name) for name in LAGS}
+    for name, result in pending.items():
+        try:
+            series[name] = result.result()
+        except (OSError, ValueError):
+            if name not in series:
+                raise
+    if cache is not None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(to_csv(series))
+    return series
