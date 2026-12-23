@@ -184,3 +184,18 @@ def test_key_file_must_be_private(tmp_path):
         demo.connect(path)
     path.chmod(0o600)
     assert demo.connect(path)
+
+
+def test_only_play_money_places_exist(folder):
+    assert {host for pair in demo.PLACES.values() for host in pair[:1]} == {'https://api-demo.bybit.com', 'https://api-testnet.bybit.com'}
+    with pytest.raises(KeyError):
+        demo.Client('k', 's', Bybit(), place='mainnet')
+
+
+def test_testnet_uses_its_own_host_and_record(folder):
+    run(folder, Bybit())
+    bybit = Bybit()
+    demo.run(folder, demo.Client('k', 's', bybit, 3, 'testnet'), NOW, LIMITS)
+    assert bybit.hosts == {'api-testnet.bybit.com'} and len(bybit.orders) == 1
+    assert json.loads((folder / 'demo.json').read_text())['place'] == 'testnet'
+    assert len(list(folder.glob('demo-demo-*.json'))) == 1

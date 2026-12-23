@@ -1,6 +1,6 @@
-"""Carries out the daily tickets on a Bybit demo account: real order handling, no real money.
+"""Carries out the daily tickets on a Bybit demo or testnet account: real order handling, no real money.
 
-Orders can only go to the demo host. The key is a demo key kept in a file outside the repository.
+Orders can only go to those two hosts. The key is kept in a file outside the repository.
 Stop and target are attached to the entry order, so they stay on the exchange when this computer is off.
 """
 from __future__ import annotations
@@ -22,7 +22,9 @@ from . import risk
 from .live import SIZE
 from .tickets import HOLD_DAYS, MAX_OPEN, MAX_SIZE, RISK, STOP, TARGET
 
-DEMO, PUBLIC = 'https://api-demo.bybit.com', 'https://api.bybit.com'
+# Play-money places only: where orders go, and where their prices come from. The real exchange is not among them.
+PLACES = {'demo': ('https://api-demo.bybit.com', 'https://api.bybit.com'),
+          'testnet': ('https://api-testnet.bybit.com', 'https://api-testnet.bybit.com')}
 KEY = Path.home() / '.config/auraquant/bybit-demo.json'
 LIMITS = Path('demo-limits.json')
 MAX_DRIFT = 0.5        # of the ATR: a price further from the ticket's entry is a different trade
@@ -58,7 +60,8 @@ def _curl(url: str, headers: dict[str, str], body: str | None) -> dict:
 
 
 class Client:
-    def __init__(self, key: str, secret: str, send=_curl, tries: int = 5):
+    def __init__(self, key: str, secret: str, send=_curl, tries: int = 5, place: str = 'demo'):
+        self.place, (self._orders, self._prices) = place, PLACES[place]
         self._key, self._secret, self._send, self._tries = key, secret, send, tries
         self._ahead: int | None = None  # how far this computer's clock runs ahead, ms
 
@@ -75,12 +78,12 @@ class Client:
         return answer['result']
 
     def public(self, path: str, **params) -> dict:
-        return self._ask(lambda: self._send(f'{PUBLIC}{path}?{urlencode(params)}', {}, None))
+        return self._ask(lambda: self._send(f'{self._prices}{path}?{urlencode(params)}', {}, None))
 
     def _stamp(self) -> str:
         """The exchange's time. A slow answer only makes it a little late, which the exchange accepts."""
         if self._ahead is None:
-            answer = self._send(f'{DEMO}/v5/market/time', {}, None)
+            answer = self._send(f'{self._orders}/v5/market/time', {}, None)
             self._ahead = int(time.time() * 1000) - int(answer['time'])
         return str(int(time.time() * 1000) - self._ahead)
 
@@ -100,8 +103,8 @@ class Client:
             headers = {'X-BAPI-API-KEY': self._key, 'X-BAPI-TIMESTAMP': stamp, 'X-BAPI-RECV-WINDOW': '10000',
                        'X-BAPI-SIGN': sign}
             if body is None:
-                return self._send(f'{DEMO}{path}?{payload}', headers, None)
-            return self._send(f'{DEMO}{path}', dict(headers, **{'Content-Type': 'application/json'}), body)
+                return self._send(f'{self._orders}{path}?{payload}', headers, None)
+            return self._send(f'{self._orders}{path}', dict(headers, **{'Content-Type': 'application/json'}), body)
         return self._ask(make)
 
     def get(self, path: str, **params) -> dict:
@@ -180,6 +183,10 @@ def run(folder: Path, client: Client, now: datetime, limits) -> str:
     """Bring the demo account in line with today's journal. Touches only positions this program opened."""
     path, today = folder / 'demo.json', now.date()
     state = _read(path)
+    if state.get('place', client.place) != client.place:  # another account: keep the old record, start a new one
+        path.replace(folder / f'demo-{state["place"]}-{now:%Y%m%d%H%M%S}.json')
+        state = {}
+    state['place'] = client.place
     trades = state.setdefault('trades', {})
     save = lambda: path.write_text(json.dumps(state), encoding='utf-8')
     equity = Decimal(client.get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity'])
@@ -245,7 +252,7 @@ def connect(path: Path = KEY) -> Client | None:
     if path.stat().st_mode & 0o077:
         raise ValueError(f'{path} can be read by others: chmod 600')
     values = json.loads(path.read_text(encoding='utf-8'))
-    return Client(values['key'], values['secret'])
+    return Client(values['key'], values['secret'], place=values.get('place', 'demo'))
 
 
 def add_parser(commands) -> None:
@@ -260,18 +267,24 @@ def main(args) -> int:
     if args.key:
         key, secret = input('Demo API key: ').strip(), getpass.getpass('Demo API secret (не показывается): ').strip()
         try:
-            balance = Client(key, secret, tries=12).get('/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
-        except Refused as error:
-            sys.stdout.write(f'Биржа не приняла ключ ({error}). Проверь, что он создан в режиме демо-торговли. Ничего не сохранено.\n')
-            return 1
+            for place in PLACES:
+                try:
+                    balance = Client(key, secret, tries=12, place=place).get(
+                        '/v5/account/wallet-balance', accountType='UNIFIED')['list'][0]['totalEquity']
+                    break
+                except Refused as error:
+                    refused = error
+            else:
+                sys.stdout.write(f'Ключ не приняли ни демо-счёт, ни testnet ({refused}). Ничего не сохранено.\n')
+                return 1
         except OSError:
             sys.stdout.write('Нет связи с биржей. Попробуй ещё раз через минуту. Ничего не сохранено.\n')
             return 1
         KEY.parent.mkdir(parents=True, exist_ok=True)
         with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as stream:
-            json.dump(dict(key=key, secret=secret), stream)
+            json.dump(dict(key=key, secret=secret, place=place), stream)
         KEY.chmod(0o600)
-        sys.stdout.write(f'Ключ работает и сохранён. На демо-счёте {balance} USD.\n')
+        sys.stdout.write(f'Ключ работает и сохранён ({place}). На счёте {balance} USD, деньги ненастоящие.\n')
         return 0
     client = connect()
     if client is None:

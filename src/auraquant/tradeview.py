@@ -200,10 +200,11 @@ def account(data: dict | None, exam: Path, line) -> str:
 
 
 def demo(state: dict) -> str:
-    title = f'<h2>Демо-счёт Bybit: автоторговля {hint("demo")}</h2>'
+    name = 'Bybit testnet' if state.get('place') == 'testnet' else 'Демо-счёт Bybit'
+    title = f'<h2>{name}: автоторговля {hint("demo")}</h2>'
     if not state:
-        return title + ('<div class="empty"><h3>Ещё не подключён</h3><p>Система готова сама открывать и закрывать сделки на демо-счёте Bybit. '
-                        'Для этого нужен демо-ключ. Настоящих денег здесь нет и не будет.</p></div>')
+        return title + ('<div class="empty"><h3>Ещё не подключён</h3><p>Система готова сама открывать и закрывать сделки на демо-счёте Bybit или на testnet. '
+                        'Для этого нужен ключ оттуда. Настоящих денег здесь нет и не будет.</p></div>')
     equity, start = float(state['equity']), float(state['start'])
     money = list(state['trades'].values())
     done = [t for t in money if t['status'] == 'closed']
