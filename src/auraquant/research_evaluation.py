@@ -56,6 +56,7 @@ def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: 
 
     from .carry import CarryConfig, warmup as carry_warmup
 
+    from .georisk import GeoRiskConfig, simulate_georisk
     from .tsmom import MomentumConfig, warmup as momentum_warmup
 
     if isinstance(config, MomentumConfig):
@@ -76,7 +77,8 @@ def run_walk_forward(candles: list[Candle], config: Config, digest: str, folds: 
             end = start + size + (index < remainder)
             test = candles[start:end]
             history = candles[start-warmup:start]
-            strategy = simulate(test, config, digest, history=history)
+            run = simulate_georisk if isinstance(config, GeoRiskConfig) else simulate
+            strategy = run(test, config, digest, history=history)
             windows.append(dict(index=index + 1, warmup_start=history[0].open_time.isoformat(),
                                 warmup_end=history[-1].open_time.isoformat(), test_start=test[0].open_time.isoformat(),
                                 test_end=test[-1].open_time.isoformat(), test_count=len(test),

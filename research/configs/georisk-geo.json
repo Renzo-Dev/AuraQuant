@@ -1,0 +1,16 @@
+{
+  "strategy": "georisk",
+  "symbol": "BTCUSDT",
+  "timeframe_seconds": 14400,
+  "initial_cash": "10000",
+  "fee_bps": "5",
+  "slippage_bps": "5",
+  "quantity_step": "0.00001",
+  "max_position_fraction": "0.20",
+  "lookback": 168,
+  "vol_window": 180,
+  "target_volatility": "0.10",
+  "rebalance_band": "0.20",
+  "risk_variant": "geo",
+  "risk_sha256": "c79a6314a32d92ad5c2d0d373e343b935cde2f5ebe8b3a09c0ef8c4c585e7ccb"
+}

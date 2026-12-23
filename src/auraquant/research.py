@@ -76,6 +76,10 @@ def parse_config(text: str) -> Config:
             from .carry import parse_carry
 
             return parse_carry(values, _decimal)
+        if values['strategy'] == 'georisk':
+            from .georisk import parse_georisk
+
+            return parse_georisk(values, _decimal)
         if values['strategy'] == 'tsmom':
             from .tsmom import parse_momentum
 

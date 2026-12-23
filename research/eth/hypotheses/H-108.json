@@ -1,0 +1,13 @@
+{
+  "id": "H-108",
+  "family": "news-confirmed-trend",
+  "statement": "On the ETHUSDT perpetual, the 28-day trend traded only when world risk agrees (long below its usual level, short above), with risk measured by the equal-weight average percentile of GPRD, US policy uncertainty, VIX and the broad dollar, beats a constant long weight rebalanced daily and sized to the same max drawdown.",
+  "rationale": "Tension hurts risk assets and calm helps them, so news and price should agree before a trade. All parameters fixed before any run; see docs/superpowers/specs/2026-12-23-news-confirmed-trend-design.md for the two additional checks (better than plain trend, better than 97.5% of time-shifted risk series). Registered knowing the plain trend results H-010 and H-106. The 2026 holdout is read once whatever development shows; neither trend nor risk was run on 2026, but carry was.",
+  "criterion": {
+    "version": 3,
+    "of_folds": 5,
+    "min_folds_beating_rebalanced_benchmark": 4,
+    "min_worst_fold_return": "-0.03",
+    "mean_return_minus_rebalanced_above": "0"
+  }
+}

@@ -26,6 +26,13 @@ SOURCES = [
     dict(name='coindesk', kind='rss', url='https://www.coindesk.com/arc/outboundfeeds/rss/'),
     dict(name='whitehouse', kind='rss', url='https://www.whitehouse.gov/news/feed/'),
     dict(name='bbc-world', kind='rss', url='https://feeds.bbci.co.uk/news/world/rss.xml'),
+    dict(name='sec', kind='rss', url='https://www.sec.gov/news/pressreleases.rss'),
+    dict(name='cftc', kind='rss', url='https://www.cftc.gov/RSS/RSSGP/rssgp.xml'),
+    dict(name='boj', kind='rss', url='https://www.boj.or.jp/en/rss/whatsnew.xml'),
+    dict(name='bbc-business', kind='rss', url='https://feeds.bbci.co.uk/news/business/rss.xml'),
+    dict(name='cointelegraph', kind='rss', url='https://cointelegraph.com/rss'),
+    dict(name='theblock', kind='rss', url='https://www.theblock.co/rss.xml'),
+    dict(name='decrypt', kind='rss', url='https://decrypt.co/feed'),
     # policy rate, CPI, unemployment, 2y and 10y yields, broad dollar index
     *(dict(name=s, kind='fred', url=_FRED + s) for s in ('DFF', 'CPIAUCSL', 'UNRATE', 'DGS2', 'DGS10', 'DTWEXBGS')),
 ]

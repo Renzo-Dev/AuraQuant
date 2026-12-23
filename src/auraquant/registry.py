@@ -276,12 +276,16 @@ class Registry:
         return candles, digest
 
     def _market(self, spot: Path, futures: Path | None, funding: Path | None, cfg, manifest: dict, part: str,
-                mark: Path | None = None):
+                mark: Path | None = None, risk: Path | None = None):
         """Load and verify the sealed inputs a config needs; carry joins three datasets."""
         from .carry import CarryConfig, build_bars
         from .futures_data import load_funding_csv
+        from .georisk import GeoRiskConfig, attach_risk
+        from .riskindex import RiskIndex, load as load_risk
         from .tsmom import MomentumConfig
 
+        if isinstance(cfg, GeoRiskConfig) != (risk is not None):
+            raise RegistryError('--risk is required by georisk configs and applies only to them')
         candles, digest = self._load(spot, manifest, part)
         if not isinstance(cfg, (CarryConfig, MomentumConfig)):  # both trade the perpetual
             if futures is not None or funding is not None or mark is not None:
@@ -310,6 +314,14 @@ class Registry:
             bars = build_bars(candles, perp, events, manifest['timeframe_seconds'], mark=marks)
         except ValueError as exc:
             raise RegistryError(str(exc)) from exc
+        if risk is not None:
+            series, hashes['risk'] = load_risk(risk)
+            if hashes['risk'] != cfg.risk_sha256:
+                raise RegistryError('risk data does not match the hash in the config')
+            try:
+                bars = attach_risk(bars, RiskIndex(series, cfg.risk_variant), cfg.timeframe_seconds)
+            except ValueError as exc:
+                raise RegistryError(str(exc)) from exc
         joined = _sha(_canonical(hashes))
         return bars, joined
 
@@ -429,13 +441,13 @@ class Registry:
                             criterion=values['criterion'])
 
     def run(self, hypothesis_id: str, config_path: Path, data_path: Path, *, futures: Path | None = None,
-            funding: Path | None = None, mark: Path | None = None) -> dict:
+            funding: Path | None = None, mark: Path | None = None, risk: Path | None = None) -> dict:
         records, manifest = self._state()
         hypothesis = self._hypothesis(records, hypothesis_id)
         if self._find(records, 'freeze', hypothesis_id):
             raise RegistryError(f'{hypothesis_id} is frozen; register a new hypothesis to keep exploring')
         cfg = self._config(config_path, manifest)
-        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'development', mark)
+        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'development', mark, risk)
         criterion = hypothesis['criterion']
         report, content = self._report(candles, cfg, digest, criterion['of_folds'])
         result = self._evaluate(report, criterion, candles, cfg)
@@ -463,7 +475,7 @@ class Registry:
                             config_sha256=config_hash)
 
     def holdout(self, hypothesis_id: str, data_path: Path, *, futures: Path | None = None,
-                funding: Path | None = None, mark: Path | None = None) -> dict:
+                funding: Path | None = None, mark: Path | None = None, risk: Path | None = None) -> dict:
         records, manifest = self._state()
         hypothesis = self._hypothesis(records, hypothesis_id)
         frozen = self._find(records, 'freeze', hypothesis_id)
@@ -476,7 +488,7 @@ class Registry:
         if used >= manifest['holdout']['max_reads_total']:
             raise RegistryError('holdout read budget for this epoch is exhausted')
         cfg = parse_config(json.dumps(frozen[0]['config']))
-        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'holdout', mark)
+        candles, digest = self._market(data_path, futures, funding, cfg, manifest, 'holdout', mark, risk)
         report, content = self._report(candles, cfg, digest, hypothesis['criterion']['of_folds'])
         result = self._evaluate(report, hypothesis['criterion'], candles, cfg)
         family_runs = sum(r['type'] == 'run' and r['family'] == hypothesis['family'] for r in records)
@@ -548,6 +560,7 @@ def add_parser(commands, datetime_arg) -> None:
     run.add_argument('--futures', type=Path, help='sealed perpetual candles (carry configs)')
     run.add_argument('--funding', type=Path, help='sealed funding history (carry configs)')
     run.add_argument('--mark', type=Path, help='sealed mark price candles (carry, if the epoch has them)')
+    run.add_argument('--risk', type=Path, help='risk series named by a georisk config')
     freeze = sub.add_parser('freeze', help='fix the final config before the holdout')
     freeze.add_argument('--id', required=True)
     freeze.add_argument('--config', type=Path, required=True)
@@ -557,6 +570,7 @@ def add_parser(commands, datetime_arg) -> None:
     holdout.add_argument('--futures', type=Path)
     holdout.add_argument('--funding', type=Path)
     holdout.add_argument('--mark', type=Path)
+    holdout.add_argument('--risk', type=Path)
     epoch = sub.add_parser('epoch', help='start a new epoch sealing futures and funding next to spot')
     for name in ('futures-development', 'futures-holdout', 'funding-development', 'funding-holdout'):
         epoch.add_argument(f'--{name}', type=Path, required=True)
@@ -602,13 +616,13 @@ def main(args) -> int:
     elif command == 'hypothesis':
         message = f"registered {reg.add_hypothesis(args.file)['hypothesis_id']}"
     elif command == 'run':
-        record = reg.run(args.id, args.config, args.data, futures=args.futures, funding=args.funding, mark=args.mark)
+        record = reg.run(args.id, args.config, args.data, futures=args.futures, funding=args.funding, mark=args.mark, risk=args.risk)
         message = (f"{args.id} attempt {record['attempt_in_family']} in {record['family']}: "
                    f"{_summary(record['evaluation'])}; criterion met: {record['development_criterion_met']}")
     elif command == 'freeze':
         message = f"froze {args.id} config {reg.freeze(args.id, args.config)['config_sha256'][:12]}"
     elif command == 'holdout':
-        record = reg.holdout(args.id, args.data, futures=args.futures, funding=args.funding, mark=args.mark)
+        record = reg.holdout(args.id, args.data, futures=args.futures, funding=args.funding, mark=args.mark, risk=args.risk)
         message = (f"{args.id} holdout verdict: {record['verdict'].upper()} ({_summary(record['evaluation'])}; "
                    f"after {record['development_runs_in_family']} development runs in family)")
     elif command == 'epoch':
