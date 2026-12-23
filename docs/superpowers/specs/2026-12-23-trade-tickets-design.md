@@ -43,3 +43,14 @@ Diagnostics, which do not change the verdict:
 - Entering a day later leaves +12% in five years instead of +102%: the result depends on acting at once.
 - Without the best 5% of trades the mean result is slightly negative; t over 28-day blocks is 1.44, which is weak.
 - Double costs leave +47%. The same trades at half size give +51% with a 15% drawdown.
+
+## Second version, written 2026-12-23 before the 2026 exam
+
+The owner agreed to one change made after seeing 2021-2025: every trade at half size (0.5% of the account at the
+stop, at most 10% in one position). Signals, stops, targets and costs are the same. Its 2021-2025 figures (+51%,
+drawdown 15%) are therefore not evidence; the exam is. 29 share, fund and oil contracts first listed in 2026 were
+excluded by name, without looking at any return.
+
+Exam, once, 2026-01-01 to 2026-11-30. Pass: at least 2.75% after costs (3% a year scaled) and drawdown below 20%.
+The share of random runs beaten is reported and must be at least 90% to call it better than luck in this one year.
+If it passes, tickets are shown for a virtual account only. If it fails, the idea is closed.

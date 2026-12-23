@@ -79,3 +79,9 @@ def test_luck_keeps_days_and_counts():
     plan = [(FIRST + n * DAY, signals[:2] if n == 0 else [], signals) for n in range(12)]
     _, trades = replay(panel, plan, random.Random(1))
     assert len(trades) == 2 and {t.opened for t in trades} == {FIRST}
+
+
+def test_half_size_halves_the_trade():
+    panel, days = world(FLAT, (100, 116, 100, 114), FLAT)
+    (full,), (half,) = (replay(panel, days(1), size=s)[1] for s in (1.0, 0.5))
+    assert half.units == pytest.approx(full.units / 2) and half.result == pytest.approx(full.result / 2)

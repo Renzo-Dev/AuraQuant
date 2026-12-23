@@ -17,6 +17,10 @@ COINS, CHANNEL, ATR_DAYS, HOLD_DAYS, MAX_OPEN = 20, 20, 14, 10, 10
 STOP, TARGET, RISK, MAX_SIZE = 2.0, 3.0, 0.01, 0.20
 COST, DELIST_LOSS = 0.0015, 0.05
 MAJORS = {'BTCUSDT', 'ETHUSDT'}
+# Shares, funds and oil listed as perpetuals in 2026, found by name among the most traded contracts.
+NOT_COINS = {f'{name}USDT' for name in (
+    'AAOI AMD BZ CL CRCL DRAM EWY GOOGL INTC KORU LITE META MRVL MSTR MU MUU NBIS NVDA QQQ SAMSUNG SKHY SKHYNIX '
+    'SNDK SNXX SOXL SOXS SPCX SPY TSLA').split()}
 
 
 @dataclass(frozen=True)
@@ -59,7 +63,7 @@ def load(folder: Path, first: date, end: date) -> Panel:
     pattern = re.compile(r'([A-Z0-9]+)-(1d|fundingRate)-(\d{4})-(\d\d)\.zip')
     for path in sorted(folder.iterdir()):
         match = pattern.fullmatch(path.name)
-        if not match or match[1] in EXCLUDED - MAJORS:
+        if not match or match[1] in (EXCLUDED - MAJORS) | NOT_COINS:
             continue
         month = date(int(match[3]), int(match[4]), 1)
         if month >= end or month < first.replace(day=1):
@@ -119,8 +123,11 @@ def _exit(trade: Trade, bar: Bar, day: date) -> float | None:
     return bar.close if (day - trade.opened).days >= HOLD_DAYS - 1 else None
 
 
-def replay(panel: Panel, days: list, luck: random.Random | None = None) -> tuple[list[tuple[date, float]], list[Trade]]:
-    """Daily account value starting at 1, and closed trades. `luck` replaces coins and sides, not days or counts."""
+def replay(panel: Panel, days: list, luck: random.Random | None = None,
+           size: float = 1.0) -> tuple[list[tuple[date, float]], list[Trade]]:
+    """Daily account value starting at 1, and closed trades. `luck` replaces coins and sides, not days or counts.
+
+    `size` scales both the risk per trade and the largest position."""
     cash, held, curve, closed = 1.0, {}, [], []
     value = 1.0
     for day, broke, possible in days:
@@ -133,7 +140,7 @@ def replay(panel: Panel, days: list, luck: random.Random | None = None) -> tuple
             price, distance = panel[signal.symbol][day].open, STOP * signal.atr
             if signal.side > 0 and distance >= price:
                 continue
-            units = min(RISK * value / distance, MAX_SIZE * value / price)
+            units = size * min(RISK * value / distance, MAX_SIZE * value / price)
             held[signal.symbol] = Trade(signal.symbol, signal.side, day, price, price - signal.side * distance,
                                         price + signal.side * TARGET * signal.atr, units, units * distance,
                                         -units * price * COST)
@@ -169,18 +176,18 @@ _shared: dict = {}
 
 def _lucky(seed: int) -> float:
     try:
-        return replay(_shared['panel'], _shared['days'], random.Random(seed))[0][-1][1] - 1
+        return replay(_shared['panel'], _shared['days'], random.Random(seed), _shared['size'])[0][-1][1] - 1
     except ValueError:
         return -1.0
 
 
-def evaluate(panel: Panel, days: list, needed_years: int, runs: int = LUCK_RUNS) -> dict:
+def evaluate(panel: Panel, days: list, needed_years: int, runs: int = LUCK_RUNS, size: float = 1.0) -> dict:
     from multiprocessing import get_context
 
-    _shared.update(panel=panel, days=days)
+    _shared.update(panel=panel, days=days, size=size)
     with get_context('fork').Pool(3) as pool:
         luck = sorted(pool.map(_lucky, range(runs), chunksize=20))
-    curve, trades = replay(panel, days)
+    curve, trades = replay(panel, days, size=size)
     result = summary(curve)
     spans = defaultdict(int)
     for day, _ in curve:
