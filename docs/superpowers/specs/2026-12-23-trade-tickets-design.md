@@ -1,0 +1,27 @@
+# Trade tickets: design
+
+The owner asked on 2026-12-23 for concrete trades (buy or sell, entry, stop, target) about once every day or two.
+The rule below was picked by Claude as the plainest textbook breakout, with round numbers, and written down before any
+return was computed. It is the 24th idea tried on this history, so a pass would still need fresh data. No orders.
+
+## Rule, daily candles of USDT perpetuals
+- Coins: on the 1st of each month, the 20 most traded over the previous 30 days with at least 60 candles, BTC and
+  ETH included, non-crypto contracts excluded.
+- Signal after a day's close: close above the highest high of the previous 20 days is a buy; below the lowest low of
+  the previous 20 days is a sell. No new signal in a coin already held. At most 10 positions; most traded first.
+- Entry at the next day's open. ATR is the 14-day mean true range. Stop 2 ATR from entry, target 3 ATR.
+- Exit at the stop, at the target, or at the close of the 10th day. If a day touches both, the stop counts. If a day
+  opens beyond the stop, the open counts.
+- Size: 1% of the account lost at the stop, at most 20% of the account in one position.
+- Costs: 15 bps a side (fee 5, slippage 10), recorded funding, and 5% more if a contract stops trading.
+
+## Proof on 2021-2025, all required
+1. At least 3% a year after costs in at least 4 of 5 years. Interest on the free cash is not counted, so this equals
+   the risk-free rate plus 3 points.
+2. Max drawdown on daily closes below 20%.
+3. Total above 97.5% of 1000 runs that enter on the same days, the same number of trades, in a random coin and a
+   random direction, with the same exits, sizes and costs.
+4. January-November 2026, one exam, only if 1-3 hold: same yearly rate scaled, same drawdown.
+
+Also reported, without a threshold: trades per week, share of winners, mean result per trade in units of risk.
+Nothing is tuned after a failure.
