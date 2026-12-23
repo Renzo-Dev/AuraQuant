@@ -54,3 +54,17 @@ excluded by name, without looking at any return.
 Exam, once, 2026-01-01 to 2026-11-30. Pass: at least 2.75% after costs (3% a year scaled) and drawdown below 20%.
 The share of random runs beaten is reported and must be at least 90% to call it better than luck in this one year.
 If it passes, tickets are shown for a virtual account only. If it fails, the idea is closed.
+
+### Exam result, 2026-12-23: passed
+
+Numbers: `research/tickets/exam-2026.json`. Taken once; 2026 can no longer test this rule.
+
+| Test | Needed | Got |
+|---|---|---|
+| Return, January-November | 2.75% | 9.7% |
+| Max drawdown | below 20% | 11.2% |
+| Random runs beaten | 90% | 92.1% |
+
+283 trades, 49% winners. Bitcoin fell 32% in the period; sells made +10.5% and buys -0.8%. Diagnostics: +7.3%
+entering a day late, +5.9% at double costs, the longest losing run was 18 trades. One random run in thirteen did
+as well, and this was the 24th idea tried, so luck is not ruled out. Next: a virtual account on new days.
